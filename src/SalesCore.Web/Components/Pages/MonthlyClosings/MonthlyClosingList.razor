@@ -15,7 +15,7 @@
 
 <ErrorMessage Error="Error" />
 
-@if (canClose && loaded)
+@if (nextLoaded)
 {
     <section class="close">
         <h2>月次締め</h2>
@@ -57,17 +57,16 @@
 @code {
     private IReadOnlyList<MonthlyClosingSummary>? closings;
     private NextClosingView? next;
-    private bool canClose;
-    private bool loaded;
+    private bool nextLoaded; // 次に締める月を読めた(締める人だけ。営業では false のまま)
     private bool closing;
 
     // 一覧(全員)を先に読み、次に締める月(締める人だけ。営業は呼ばない)は分けて読む。次に締める月を読めなくても一覧は出す。
     // 一覧を読めなければ続けない(RunAsync は理由を消してから始めるので、後の成功で理由が消える)
     protected override async Task OnInitializedAsync()
     {
-        canClose = Permissions.Allows(CurrentUser, Operation.CloseMonth);
-        if (!await RunAsync(async () => closings = await Months.ListAsync()) || !canClose) return;
-        loaded = await RunAsync(async () => next = await Months.NextAsync());
+        var listed = await RunAsync(async () => closings = await Months.ListAsync());
+        if (!listed || !Permissions.Allows(CurrentUser, Operation.CloseMonth)) return;
+        nextLoaded = await RunAsync(async () => next = await Months.NextAsync());
     }
 
     private async Task CloseAsync()

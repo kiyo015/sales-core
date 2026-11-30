@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Xunit.Abstractions;
@@ -33,8 +34,8 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
 
     public async Task DisposeAsync()
     {
-        await app.SetClockAsync(null); // ほかのテストは本当の今日で動く
         foreach (var context in _contexts) await context.DisposeAsync();
+        await app.SetClockAsync(null); // ほかのテストは本当の今日で動く
     }
 
     [Fact]
@@ -136,7 +137,7 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
     // 時計を動かしてログインし直す(Cookie の期限も同じ時計で切れるので、動かすたびに新しいブラウザの文脈でログインする)
     private async Task<IPage> LogInAtAsync(string japanTime, E2EUser user)
     {
-        await app.SetClockAsync(new DateTimeOffset(DateTime.Parse(japanTime), TimeSpan.FromHours(9)));
+        await app.SetClockAsync(new DateTimeOffset(DateTime.ParseExact(japanTime, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), TimeSpan.FromHours(9)));
         return await LogInAsyncNewPage(user);
     }
 
