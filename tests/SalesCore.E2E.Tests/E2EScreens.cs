@@ -36,6 +36,27 @@ public static class E2EScreens
         return long.Parse(Regex.Match(page.Url, @"/orders/(\d+)$").Groups[1].Value);
     }
 
+    /// <summary>受注の画面から出荷を指示し、受注の画面に戻ってその出荷を確定する。空の数量の明細は今回は出さない。</summary>
+    public static async Task ShipAsync(IPage page, string warehouse, string shippedOn, params (string Product, string Quantity)[] lines)
+    {
+        await page.ClickAsync("a.new-shipment");
+        await page.Locator($"#warehouse option[value='{warehouse}']").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await page.SelectOptionAsync("#warehouse", warehouse);
+        foreach (var (product, quantity) in lines)
+        {
+            await page.Locator("tbody tr", new() { HasText = product }).Locator("input").FillAsync(quantity);
+        }
+        await page.GetByRole(AriaRole.Button, new() { Name = "指示" }).ClickAsync();
+        await page.WaitForURLAsync(new Regex(@"/orders/\d+$"));
+
+        // 指示のままの出荷は1件だけ。確定すると「指示」の行が無くなる
+        var instructed = page.Locator("table.shipments tbody tr", new() { HasText = "指示を取消" });
+        await Expect(instructed).ToHaveCountAsync(1);
+        await instructed.Locator("input[type=date]").FillAsync(shippedOn);
+        await instructed.Locator("button.confirm-shipment").ClickAsync();
+        await Expect(instructed).ToHaveCountAsync(0);
+    }
+
     public static async Task SaveScreenshotsAsync(string name, params IPage[] pages)
     {
         for (var i = 0; i < pages.Length; i++)

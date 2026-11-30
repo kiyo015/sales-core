@@ -13,7 +13,7 @@
 
 ## 2. dev-guard が読み込まれているか
 
-`/plugin` を開き、`dev-guard@vibe-study` が有効で、版が `.claude/settings.json` の `ref` と合っていることを確かめる（`dev-guard-v1.3.1` なら 1.3.1）。
+`/plugin` を開き、`dev-guard@vibe-study` が有効で、版が `.claude/settings.json` の `ref` と合っていることを確かめる（`dev-guard-v1.4.1` なら 1.4.1）。
 
 画面で確かめにくい時は、ターミナルで次を実行する。`plugins` の中に `dev-guard@vibe-study` があればよい。
 

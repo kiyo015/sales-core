@@ -52,10 +52,22 @@ public sealed class WebAppFixture : IAsyncLifetime
     public SalesCoreDbContext CreateContext() =>
         new(new DbContextOptionsBuilder<SalesCoreDbContext>().UseNpgsql(ConnectionString).Options);
 
+    /// <summary>画面のプロセスの時計を、この時刻に止める。null で本当の時刻に戻す(<see cref="ClockStartup"/>)。</summary>
+    public async Task SetClockAsync(DateTimeOffset? now)
+    {
+        using var http = new HttpClient();
+        using var response = await http.PostAsync($"{BaseUrl}{ClockStartup.Path}", new StringContent(now?.ToString("O") ?? ""));
+        response.EnsureSuccessStatusCode();
+    }
+
     public async Task InitializeAsync()
     {
+        StopLeftoverWeb(); // 前の画面が残っていれば、DB を作り直す前に止める
         await using (var db = CreateContext())
         {
+            // 月次締めは DB に1つで、締めた月は次の実行でも締めたまま(その月の出荷・入金が止まる)なので、実行ごとに作り直す
+            var database = await db.Database.SqlQueryRaw<string>("SELECT current_database()::text AS \"Value\"").SingleAsync();
+            await db.Database.ExecuteSqlRawAsync(ResetSql(database));
             await db.Database.MigrateAsync();
         }
         await using (var identity = new SalesCoreIdentityDbContext(new DbContextOptionsBuilder<SalesCoreIdentityDbContext>()
@@ -64,7 +76,6 @@ public sealed class WebAppFixture : IAsyncLifetime
             await identity.Database.MigrateAsync();
         }
 
-        StopLeftoverWeb();
         await StartWebAsync(await PublishWebAsync());
 
         // CI はワークフローで先に入れておく(OS の依存も入れるため)。手元では、無ければここで入れる(あれば何もしない)
@@ -132,6 +143,14 @@ public sealed class WebAppFixture : IAsyncLifetime
         return new NpgsqlConnectionStringBuilder(testConnectionString) { Database = Database }.ConnectionString;
     }
 
+    /// <summary>
+    /// DB の中身を消して空のスキーマにする SQL。つながっている DB の名前を渡し、端から端までのテストの DB でなければ作らない
+    /// (別の DB を消さない。2026-11-30 本人の決定)。落ちた時のデータは、次の実行まで残る。
+    /// </summary>
+    public static string ResetSql(string database) => database == Database
+        ? "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
+        : throw new InvalidOperationException($"端から端までのテストの DB({Database})でない '{database}' は作り直さない。");
+
     // ビルド済みの画面を発行する(ビルドし直さない。テストと同じ構成を使う)
     private static async Task<string> PublishWebAsync()
     {
@@ -169,6 +188,13 @@ public sealed class WebAppFixture : IAsyncLifetime
             RedirectStandardError = true,
         };
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "E2E";
+        // 時計を動かせるようにする(ClockStartup)。このアセンブリを発行先に写して読み込ませる
+        // (テストの出力のまま読み込ませると、打ち切りで残った画面が掴んで、次のビルドが上書きできない)
+        var clock = Path.Combine(published, "e2e", Path.GetFileName(typeof(ClockStartup).Assembly.Location));
+        Directory.CreateDirectory(Path.GetDirectoryName(clock)!);
+        File.Copy(typeof(ClockStartup).Assembly.Location, clock, overwrite: true);
+        start.Environment["DOTNET_STARTUP_HOOKS"] = clock;
+        start.Environment["ASPNETCORE_HOSTINGSTARTUPASSEMBLIES"] = typeof(ClockStartup).Assembly.GetName().Name;
         start.Environment["ASPNETCORE_URLS"] = BaseUrl;
         start.Environment["ConnectionStrings__SalesCore"] = ConnectionString;
         // 役割を外した・無効にした利用者を確かめ直す間隔(既定1分)。テストで1分待たないように短くする

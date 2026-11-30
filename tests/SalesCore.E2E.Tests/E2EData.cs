@@ -14,8 +14,8 @@ public sealed record E2EUser(string UserName, string Password);
 /// 端から端までのテストで使うマスタと利用者。段階1の API のテスト(InvoiceApiTests)と同じ形:
 /// 本社(月末締め)・支店(請求先は本社)、ボルト(105円・10%)とお茶(33.33円・8%)、倉庫1件。
 /// <para>
-/// 端から端まで用のDBは画面のプロセスが書いたデータが残るので、コードと利用者名は実行ごとに変える
-/// (前の実行のデータと混ざらず、消さなくてよい。業務のデータは物理削除しない)。
+/// 端から端まで用のDBは実行の始めに作り直すが(<see cref="WebAppFixture"/>)、1回の実行の中ではテストが書いたデータが残るので、
+/// コードと利用者名はテストごとに変える(前のテストのデータと混ざらない)。
 /// </para>
 /// </summary>
 public sealed record E2EData(string HeadOffice, string Branch, string Bolt, string Tea, string Warehouse, E2EUser Sales, E2EUser Accounting, E2EUser Admin)

@@ -81,10 +81,10 @@ public sealed class SalesFlowE2ETests(WebAppFixture app, ITestOutputHelper outpu
             await sales.ClickAsync("button.approve");
             await Expect(sales.Locator("dd.status")).ToHaveTextAsync("承認済");
 
-            await ShipAsync(sales, data, "2026-10-05", bolts: "1", tea: "2"); // 105 + Round(66.66)=67
+            await ShipAsync(sales, data.Warehouse, "2026-10-05", (data.Bolt, "1"), (data.Tea, "2")); // 105 + Round(66.66)=67
             await Expect(sales.Locator("dd.status")).ToHaveTextAsync("一部出荷");
-            await ShipAsync(sales, data, "2026-10-12", bolts: "1", tea: "");  // 105
-            await ShipAsync(sales, data, "2026-10-19", bolts: "1", tea: "1"); // 105 + (Round(99.99) − 67)=33
+            await ShipAsync(sales, data.Warehouse, "2026-10-12", (data.Bolt, "1"), (data.Tea, ""));  // 105
+            await ShipAsync(sales, data.Warehouse, "2026-10-19", (data.Bolt, "1"), (data.Tea, "1")); // 105 + (Round(99.99) − 67)=33
             await Expect(sales.Locator("dd.status")).ToHaveTextAsync("出荷済");
 
             // ── 経理: 請求先(本社)を10月末で締める ──
@@ -128,24 +128,5 @@ public sealed class SalesFlowE2ETests(WebAppFixture app, ITestOutputHelper outpu
         {
             output.WriteLine(app.WebLog);
         }
-    }
-
-    // 受注の画面から出荷を指示し、受注の画面に戻ってその出荷を確定する。空の数量の明細は今回は出さない
-    private static async Task ShipAsync(IPage page, E2EData data, string shippedOn, string bolts, string tea)
-    {
-        await page.ClickAsync("a.new-shipment");
-        await page.Locator($"#warehouse option[value='{data.Warehouse}']").WaitForAsync(new() { State = WaitForSelectorState.Attached });
-        await page.SelectOptionAsync("#warehouse", data.Warehouse);
-        await page.Locator("tbody tr", new() { HasText = data.Bolt }).Locator("input").FillAsync(bolts);
-        await page.Locator("tbody tr", new() { HasText = data.Tea }).Locator("input").FillAsync(tea);
-        await page.GetByRole(AriaRole.Button, new() { Name = "指示" }).ClickAsync();
-        await page.WaitForURLAsync(new Regex(@"/orders/\d+$"));
-
-        // 指示のままの出荷は1件だけ。確定すると「指示」の行が無くなる
-        var instructed = page.Locator("table.shipments tbody tr", new() { HasText = "指示を取消" });
-        await Expect(instructed).ToHaveCountAsync(1);
-        await instructed.Locator("input[type=date]").FillAsync(shippedOn);
-        await instructed.Locator("button.confirm-shipment").ClickAsync();
-        await Expect(instructed).ToHaveCountAsync(0);
     }
 }

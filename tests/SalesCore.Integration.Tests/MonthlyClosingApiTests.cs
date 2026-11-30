@@ -102,6 +102,16 @@ public sealed class MonthlyClosingApiTests : ApiTest
         Assert.Empty(await Get<List<MonthlyClosingSummary>>(api, "/monthly-closings"));
     }
 
+    // 年月にならない数は、日付を作る前に止めて 404 にする(500 にしない。PR #32 の AIレビュー2回目)
+    [Theory]
+    [InlineData(2026, 0)]
+    [InlineData(2026, 13)]
+    [InlineData(0, 1)]
+    [InlineData(-1, 12)]
+    [InlineData(10000, 1)]
+    public async Task 年月にならない数は404(int year, int month) =>
+        Assert.Contains($"{year}年{month}月は月次締めしていない", await GetProblem(Accounting(), $"/monthly-closings/{year}/{month}", HttpStatusCode.NotFound));
+
     // 取引(売上・入金)がまだ無ければ、次に締める月は無い(204。PR #32 の AIレビュー)。稼働した直後に必ず通る
     [Fact]
     public async Task 取引が無ければ_次に締める月は無く204()

@@ -61,13 +61,14 @@
     private bool loaded;
     private bool closing;
 
-    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    // 一覧(全員)を先に読み、次に締める月(締める人だけ。営業は呼ばない)は分けて読む。次に締める月を読めなくても一覧は出す。
+    // 一覧を読めなければ続けない(RunAsync は理由を消してから始めるので、後の成功で理由が消える)
+    protected override async Task OnInitializedAsync()
     {
         canClose = Permissions.Allows(CurrentUser, Operation.CloseMonth);
-        if (canClose) next = await Months.NextAsync(); // 次に締める月は、締める人の問い合わせ(営業は呼ばない)
-        closings = await Months.ListAsync();
-        loaded = true;
-    });
+        if (!await RunAsync(async () => closings = await Months.ListAsync()) || !canClose) return;
+        loaded = await RunAsync(async () => next = await Months.NextAsync());
+    }
 
     private async Task CloseAsync()
     {

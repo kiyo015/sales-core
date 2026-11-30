@@ -1,5 +1,7 @@
+using System.Data.Common;
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using SalesCore.Application;
 using SalesCore.Domain;
@@ -84,6 +86,37 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
         Assert.Empty(page.FindAll("table.monthly-closings tbody tr"));
     }
 
+    // 次に締める月の問い合わせが失敗しても、参照の一覧は出す(締めの欄は出さずに理由を出す。PR #32 の AIレビュー2回目)
+    [Fact]
+    public async Task 次に締める月を読めなくても_締めた月の一覧は出して理由を出す()
+    {
+        await AddTransactionsAsync();
+        await Months(Roles.Accounting).CloseAsync(2030, 10);
+        // 一番新しい月次締めの問い合わせ(LIMIT)は次に締める月だけが使う
+        var months = new MonthlyClosingUseCases(new TestSessions(() => CreateAnotherSession(new FailQuery("LIMIT"))), _clock, TestUser.With(Roles.Accounting));
+
+        var page = Screen([Roles.Accounting], months).Render<MonthlyClosingList>();
+
+        page.WaitForAssertion(() => Assert.Contains("サーバーで問題が起きた", page.Find(".operation-error").TextContent), Wait);
+        Assert.Equal(["2030年10月 1,155"], page.FindAll("table.monthly-closings tbody tr").Select(Text));
+        Assert.Empty(page.FindAll("section.close"));
+    }
+
+    // 一覧を読めない時は、理由を出す(後の問い合わせの成功で消さない)
+    [Fact]
+    public async Task 締めた月の一覧を読めない時は_理由を出して締めの欄を出さない()
+    {
+        await AddTransactionsAsync();
+        // 残高の表は一覧だけが読む
+        var months = new MonthlyClosingUseCases(new TestSessions(() => CreateAnotherSession(new FailQuery("receivable_balances"))), _clock, TestUser.With(Roles.Accounting));
+
+        var page = Screen([Roles.Accounting], months).Render<MonthlyClosingList>();
+
+        page.WaitForAssertion(() => Assert.Contains("サーバーで問題が起きた", page.Find(".operation-error").TextContent), Wait);
+        Assert.Empty(page.FindAll("table.monthly-closings"));
+        Assert.Empty(page.FindAll("section.close"));
+    }
+
     // 参照は全員。営業には締めの欄を出さない(次に締める月の問い合わせは経理と管理者の行なので、呼ばない)
     [Fact]
     public async Task 営業には締めの欄を出さず_締めた月の一覧だけを出す()
@@ -151,19 +184,27 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
 
     private IRenderedComponent<TPage> Open<TPage>(params string[] roles) where TPage : IComponent => Screen(roles).Render<TPage>();
 
-    private BunitContext Screen(string[] roles)
+    private BunitContext Screen(string[] roles, MonthlyClosingUseCases? months = null)
     {
         var screen = new BunitContext();
         _screens.Add(screen);
         screen.Services.AddSingleton<ICurrentUser>(TestUser.With(roles));
         screen.Services.AddSingleton(_clock);
-        screen.Services.AddSingleton(Months(roles));
+        screen.Services.AddSingleton(months ?? Months(roles));
         return screen;
     }
 
     private MonthlyClosingUseCases Months(params string[] roles) => new(Sessions(TestUser.With(roles)), _clock, TestUser.With(roles));
 
     private ReceiptUseCases Receipts(params string[] roles) => new(Sessions(TestUser.With(roles)), TestUser.With(roles), _clock);
+
+    /// <summary>この文字を含む問い合わせを、DB に送る前に失敗させる(送ってから失敗させると、テストのトランザクションごと使えなくなる)。</summary>
+    private sealed class FailQuery(string text) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default) =>
+            command.CommandText.Contains(text) ? throw new InvalidOperationException("テストの失敗") : ValueTask.FromResult(result);
+    }
 
     private static string Text(AngleSharp.Dom.IElement row) =>
         string.Join(' ', row.QuerySelectorAll("td, th").Select(td => td.TextContent.Trim()).Where(t => t != ""));
