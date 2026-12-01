@@ -33,7 +33,11 @@ internal static class AssemblyMetadata
         var metadata = pe.GetMetadataReader();
         var tokens = metadata.MemberReferences
             .Where(handle => $"{ParentTypeName(metadata, metadata.GetMemberReference(handle).Parent)}.{metadata.GetString(metadata.GetMemberReference(handle).Name)}" == member)
-            .Select(handle => BitConverter.GetBytes(MetadataTokens.GetToken(handle)))
+            .Select(handle => MetadataTokens.GetToken(handle))
+            .Concat(metadata.MethodDefinitions // そのメンバーを定義している側のアセンブリの中からの呼び出し
+                .Where(handle => $"{TypeName(metadata, metadata.GetMethodDefinition(handle).GetDeclaringType())}.{metadata.GetString(metadata.GetMethodDefinition(handle).Name)}" == member)
+                .Select(handle => MetadataTokens.GetToken(handle)))
+            .Select(BitConverter.GetBytes)
             .ToList();
         return metadata.MethodDefinitions
             .Select(metadata.GetMethodDefinition)
@@ -48,7 +52,17 @@ internal static class AssemblyMetadata
     private static string OutermostTypeName(MetadataReader metadata, TypeDefinitionHandle handle)
     {
         var type = metadata.GetTypeDefinition(handle);
-        while (!type.GetDeclaringType().IsNil) type = metadata.GetTypeDefinition(type.GetDeclaringType());
+        while (!type.GetDeclaringType().IsNil)
+        {
+            handle = type.GetDeclaringType();
+            type = metadata.GetTypeDefinition(handle);
+        }
+        return TypeName(metadata, handle);
+    }
+
+    private static string TypeName(MetadataReader metadata, TypeDefinitionHandle handle)
+    {
+        var type = metadata.GetTypeDefinition(handle);
         var ns = metadata.GetString(type.Namespace);
         return ns.Length == 0 ? metadata.GetString(type.Name) : $"{ns}.{metadata.GetString(type.Name)}";
     }

@@ -511,10 +511,4 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         Type(page, $"#product-{index}", productCode);
         page.WaitForAssertion(() => Assert.False(string.IsNullOrEmpty(page.Find($"#unit-price-{index}").GetAttribute("value"))), Wait);
     }
-
-    private static void Type<TPage>(IRenderedComponent<TPage> page, string selector, string value) where TPage : IComponent
-    {
-        page.Find(selector).Change(value);
-        page.WaitForAssertion(() => Assert.Equal(value, page.Find(selector).GetAttribute("value") ?? ""), Wait);
-    }
 }

@@ -394,11 +394,4 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
 
     private static void WaitForShipment(IRenderedComponent<SalesOrderDetail> page, long shipmentId) =>
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll($"#shipment-{shipmentId}")), Wait);
-
-    // 入力のたびに描き直されるので、要素は毎回探し直し、値が画面に入ったのを見てから次へ進む(MasterPageTests と同じ)
-    private static void Type<TPage>(IRenderedComponent<TPage> page, string selector, string value) where TPage : IComponent
-    {
-        page.Find(selector).Change(value);
-        page.WaitForAssertion(() => Assert.Equal(value, page.Find(selector).GetAttribute("value") ?? ""), Wait);
-    }
 }

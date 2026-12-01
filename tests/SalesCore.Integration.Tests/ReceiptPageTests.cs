@@ -318,11 +318,4 @@ public class ReceiptPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
     // 行の文字を、空白を1つにそろえて読む
     private static string Text(AngleSharp.Dom.IElement row) =>
         string.Join(' ', row.QuerySelectorAll("td").Select(td => td.TextContent.Trim()).Where(t => t != ""));
-
-    // 探してから入れるまでを、画面の描き直しと同じ流れで行う(QuotationPageTests と同じ)
-    private static void Type<TPage>(IRenderedComponent<TPage> page, string selector, string value) where TPage : IComponent
-    {
-        page.InvokeAsync(() => page.Find(selector).Change(value)).GetAwaiter().GetResult();
-        page.WaitForAssertion(() => Assert.Equal(value, page.Find(selector).GetAttribute("value") ?? ""), Wait);
-    }
 }

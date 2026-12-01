@@ -65,7 +65,7 @@ public abstract class ApiTest(DatabaseFixture fixture) : DatabaseTest(fixture), 
     /// <summary>最後に作った API の経路を「メソッド 経路」で並べる(Swagger などの経路は含まない)。</summary>
     protected IReadOnlyList<string> Routes() => _factories[^1].Services.GetRequiredService<EndpointDataSource>().Endpoints
         .OfType<RouteEndpoint>()
-        .SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Select(m => $"{m} {e.RoutePattern.RawText}"))
+        .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["*"]).Select(m => $"{m} {e.RoutePattern.RawText}"))
         .ToList();
 
     /// <summary>最後に作った API の中で、役割を付けた利用者を作る(画面の起動時と同じ AccountUseCases)。</summary>

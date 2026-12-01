@@ -92,9 +92,9 @@ public sealed class ApiPermissionMatrixTests : ApiTest
         var mismatches = new List<string>();
         var checkedCount = 0;
 
-        foreach (var roles in RolesOfUsers)
+        foreach (var (roles, index) in RolesOfUsers.Select((roles, index) => (roles, index)))
         {
-            var userName = $"user{checkedCount}";
+            var userName = $"user{index}"; // 利用者名は英数字だけ
             await CreateUserAsync(userName, Password, roles);
             Assert.Equal(HttpStatusCode.OK, (await LoginAsync(api, userName, Password)).StatusCode);
             await CheckAllAsync(roles.Length == 0 ? "役割なし" : string.Join("・", roles), row => table[row].Any(roles.Contains) ? null : HttpStatusCode.Forbidden);
