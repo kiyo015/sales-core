@@ -38,8 +38,8 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
         var page = Open<Customers>(Roles.Admin);
 
         Fill(page, "C010", "名古屋営業所");
-        page.Find("#collection-months").Change("2");
-        page.Find("#collection-day").Change("10");
+        PageInput.Type(page, "#collection-months", "2");
+        PageInput.Type(page, "#collection-day", "10");
         page.Find("form").Submit();
 
         page.WaitForAssertion(() => Assert.Contains("得意先 C010 を登録しました。", page.Find("[role=status]").TextContent), Wait);
@@ -121,7 +121,7 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
         Type(page, 0, "P010");
         Type(page, 1, "ナット");
         Type(page, 2, "袋");
-        page.Find("fieldset select").Change("RED");
+        PageInput.Type(page, "fieldset select", "RED");
         Type(page, 3, "12.5");
         page.Find("form").Submit();
 
@@ -157,7 +157,7 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
         Type(page, 0, "P010");
         Type(page, 1, "ナット");
         Type(page, 2, "袋");
-        page.Find("fieldset select").Change("RED");
+        PageInput.Type(page, "fieldset select", "RED");
         page.Find("form").Submit();
 
         page.WaitForAssertion(() => Assert.Contains("標準単価を入力してください。", page.Find(".validation-message").TextContent), Wait);

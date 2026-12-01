@@ -85,7 +85,7 @@ public class MasterTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         await Masters().RegisterCustomerAsync(new RegisterCustomer("C010", "名古屋営業所", 31, "C001"));
         await Masters().RegisterProductAsync(new RegisterProduct("P010", "ナット", "袋", "STD", 12.5m));
 
-        var order = await new SalesOrderUseCases(Sessions(Admin), Admin, ApprovalThreshold.Default)
+        var order = await new SalesOrderUseCases(Sessions(Admin), Admin, TimeProvider.System, ApprovalThreshold.Default)
             .CreateAsync(new CreateSalesOrder("C010", new DateOnly(2026, 10, 30), [new CreateSalesOrderLine("P010", 2m)]));
 
         Assert.Equal(25m, order.Amount);

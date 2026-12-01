@@ -153,7 +153,7 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
                 foreach (var (name, call) in useCases)
                 {
                     var actual = await OutcomeOf(() => call(new UseCaseSet(
-                        new SalesOrderUseCases(Sessions(user), user, ApprovalThreshold.Default),
+                        new SalesOrderUseCases(Sessions(user), user, TimeProvider.System, ApprovalThreshold.Default),
                         new InvoiceUseCases(Sessions(user), TimeProvider.System, user),
                         new MasterUseCases(Sessions(user), user),
                         new QuotationUseCases(Sessions(user), user, TimeProvider.System, ApprovalThreshold.Default),
@@ -183,9 +183,8 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     [
         "AccountUseCases.SignInAsync", // ログインする前に呼ぶ
         "AccountUseCases.SignOutAsync",
-        "AccountUseCases.EnsureRolesAsync", // 起動時(Web/Program.cs)
+        "AccountUseCases.EnsureRolesAsync", // 起動時(Web/Program.cs)。ほかから呼んでいないことはアーキテクチャテストの UserCreationTests
         "AccountUseCases.EnsureUserAsync",
-        "AccountUseCases.CreateUserAsync", // 起動時の EnsureUserAsync から。利用者の管理画面を作る日に「利用者の管理」の行へ移す
     ];
 
     // ユースケースの公開メソッドを足したのに、ここで確かめていない(=どの行に当たるか決めていない)、を止める。
@@ -251,37 +250,6 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         catch (Exception)
         {
             return Outcome.Allowed; // 権限の検査は通り、その先(無い・入力の誤り)で止まった
-        }
-    }
-
-    /// <summary>業務ルール集の「役割」の表を読む。行 → その操作ができる役割。</summary>
-    private static class RoleTable
-    {
-        private const string Header = "| 操作 | 営業 | 経理 | 管理者 |";
-
-        public static Dictionary<string, string[]> Read()
-        {
-            var lines = File.ReadAllLines(FindBusinessRules());
-            var start = Array.FindIndex(lines, l => l.Trim() == Header);
-            Assert.True(start >= 0, $"業務ルール集に役割の表({Header})が無い");
-            var roles = new[] { Roles.Sales, Roles.Accounting, Roles.Admin };
-
-            return lines.Skip(start + 2)
-                .TakeWhile(l => l.TrimStart().StartsWith('|'))
-                .Select(l => l.Trim().Trim('|').Split('|').Select(c => c.Trim()).ToArray())
-                .ToDictionary(
-                    cells => cells[0],
-                    cells => roles.Where((_, i) => cells[i + 1] == "○").ToArray());
-        }
-
-        private static string FindBusinessRules()
-        {
-            for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-            {
-                var path = Path.Combine(dir.FullName, "docs", "domain", "business-rules.md");
-                if (File.Exists(path)) return path;
-            }
-            throw new FileNotFoundException("docs/domain/business-rules.md が見つからない");
         }
     }
 }

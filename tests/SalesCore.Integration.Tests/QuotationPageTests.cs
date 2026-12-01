@@ -281,7 +281,7 @@ public class QuotationPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         new(Sessions(TestUser.With(roles)), TestUser.With(roles), _clock, ApprovalThreshold.Default);
 
     private SalesOrderUseCases Orders(params string[] roles) =>
-        new(Sessions(TestUser.With(roles)), TestUser.With(roles), ApprovalThreshold.Default);
+        new(Sessions(TestUser.With(roles)), TestUser.With(roles), _clock, ApprovalThreshold.Default);
 
     // 本社 C001 の P001 に、2030-04-01 から無期限で 90円(標準単価は 105円)
     private async Task SeedCustomerPriceAsync()
@@ -310,13 +310,5 @@ public class QuotationPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     {
         Type(page, $"#product-{index}", productCode);
         page.WaitForAssertion(() => Assert.False(string.IsNullOrEmpty(page.Find($"#unit-price-{index}").GetAttribute("value"))), Wait);
-    }
-
-    // 入力のたびに描き直されるので、要素は毎回探し直し、値が画面に入ったのを見てから次へ進む(SalesOrderPageTests と同じ)
-    // 探してから入れるまでを、画面の描き直しと同じ流れで行う(間に描き直しが入ると古い操作の口に送って落ちる。MasterPageTests と同じ。PR #27 の AIレビュー3回目)
-    private static void Type<TPage>(IRenderedComponent<TPage> page, string selector, string value) where TPage : IComponent
-    {
-        page.InvokeAsync(() => page.Find(selector).Change(value)).GetAwaiter().GetResult();
-        page.WaitForAssertion(() => Assert.Equal(value, page.Find(selector).GetAttribute("value") ?? ""), Wait);
     }
 }

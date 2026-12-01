@@ -75,7 +75,9 @@ public sealed class AccountUseCases(
 
     /// <summary>
     /// 開発用の初期の利用者(パスワードは各自の user-secrets)を作り、役割を付ける。既にいれば何もしない(パスワードも役割も変えない)。
-    /// 作ったら true。<see cref="Roles"/> に無い役割は <see cref="InvalidInputException"/>。
+    /// 作ったら true。<see cref="Roles"/> に無い役割・規則に合わないパスワードは <see cref="InvalidInputException"/>。
+    /// 権限の検査が無いので、呼べるのは画面の起動時の処理(Program)だけ(2026-12-01 本人の決定。アーキテクチャテストの UserCreationTests)。
+    /// 利用者の管理の画面を作る日は、検査付きのユースケースを別に作る。
     /// </summary>
     public async Task<bool> EnsureUserAsync(string userName, string displayName, string password, IReadOnlyCollection<string>? roleNames = null)
     {
@@ -109,8 +111,8 @@ public sealed class AccountUseCases(
 
     private static string Describe(IdentityResult result) => string.Join(" ", result.Errors.Select(e => e.Description));
 
-    /// <summary>利用者を作る。パスワードが規則に合わない・利用者名が重複しているなどは <see cref="InvalidInputException"/>。</summary>
-    public async Task CreateUserAsync(string userName, string displayName, string password)
+    // 利用者を作る。パスワードが規則に合わないなどは InvalidInputException。権限の検査が無いので、外から呼ばせない(2026-12-01 本人の決定)
+    private async Task CreateUserAsync(string userName, string displayName, string password)
     {
         var result = await users.CreateAsync(new SalesCoreUser { UserName = userName, DisplayName = displayName }, password);
         if (!result.Succeeded)

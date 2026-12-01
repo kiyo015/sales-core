@@ -266,6 +266,27 @@ public sealed class SalesOrderApiTests(DatabaseFixture fixture) : ApiTest(fixtur
         Assert.Equal("Confirmed", (await Send<ShipmentView>(api, $"/shipments/{instructed.Id}/confirm", new ConfirmShipment(new DateOnly(2026, 10, 1)))).Status);
     }
 
+    // 出荷日は日本時間の今日まで(2026-12-01 本人の決定。見積日・入金日と同じ)。今は日本時間 10/5 0:30(UTC ではまだ 10/4)
+    [Fact]
+    public async Task 今日より先の出荷日では確定できず_売上も立たない_今日なら確定できる()
+    {
+        Now = new(2026, 10, 5, 0, 30, 0, TimeSpan.FromHours(9));
+        await new TestScenario(Db).SeedMastersAsync();
+        var api = Api();
+        var order = await CreateOrder(api, new CreateSalesOrderLine("P001", 1m));
+        await Send<SalesOrderView>(api, $"/sales-orders/{order.Id}/approve");
+        var instructed = await Send<ShipmentView>(api, $"/sales-orders/{order.Id}/shipments",
+            new InstructShipment("W01", [new ShipmentLineRequest(order.Lines[0].Id, 1m)]), HttpStatusCode.Created);
+
+        var problem = await AssertProblem(api, $"/shipments/{instructed.Id}/confirm", HttpStatusCode.BadRequest, new ConfirmShipment(new DateOnly(2026, 10, 6)));
+
+        Assert.Equal("出荷日 2026-10-06 は、今日(2026-10-05)より先にできない。", problem.Detail);
+        var after = await Get<ShipmentView>(api, $"/shipments/{instructed.Id}");
+        Assert.Equal("Instructed", after.Status);
+        Assert.Null(after.SalesRecord);
+        Assert.Equal("Confirmed", (await Send<ShipmentView>(api, $"/shipments/{instructed.Id}/confirm", new ConfirmShipment(new DateOnly(2026, 10, 5)))).Status);
+    }
+
     [Fact]
     public async Task 同時に変えられていたら409で_後の変更は保存されない()
     {

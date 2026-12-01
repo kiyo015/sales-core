@@ -23,6 +23,9 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
 
     private static readonly DateOnly Day = new(2026, 11, 2);
 
+    // 日本時間 11/10 0:30(UTC ではまだ 11/9)。実行する日と重ならない日にする
+    private static readonly FixedClock Clock = new(new DateTimeOffset(2026, 11, 9, 15, 30, 0, TimeSpan.Zero));
+
     // ── 指示 ──
     // 分納: 明細ごとに今回の数量を入れる。空にした明細は今回は出さない
     [Fact]
@@ -214,13 +217,33 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         Assert.Equal("Instructed", (await Orders(Roles.Sales).GetShipmentAsync(shipment.Id)).Status);
     }
 
+    // 出荷日は日本時間の今日まで(2026-12-01 本人の決定)。今は日本時間 11/10 0:30(UTC ではまだ 11/9)
+    [Fact]
+    public async Task 今日より先の出荷日では確定できず理由が出て_今日に直すと確定できる()
+    {
+        var (order, first, _) = await SeedApprovedOrderAsync(10m, 5m);
+        var shipment = await ShipmentAsync(order.Id, (first, 4m));
+        var page = OpenDetail(order.Id, Roles.Sales);
+        WaitForShipment(page, shipment.Id);
+
+        Type(page, $"#shipped-on-{shipment.Id}", "2026-11-11");
+        page.Find($"#shipment-{shipment.Id} button.confirm-shipment").Click();
+
+        page.WaitForAssertion(() => Assert.Contains("出荷日 2026-11-11 は、今日(2026-11-10)より先にできない。", page.Find("[role=alert]").TextContent), Wait);
+        Assert.Equal("400", page.Find("[role=alert]").GetAttribute("data-status"));
+        Assert.Equal("Instructed", (await Orders(Roles.Sales).GetShipmentAsync(shipment.Id)).Status);
+
+        Type(page, $"#shipped-on-{shipment.Id}", "2026-11-10");
+        page.Find($"#shipment-{shipment.Id} button.confirm-shipment").Click();
+        page.WaitForAssertion(() => Assert.Contains("一部出荷", page.Find(".status").TextContent), Wait);
+    }
+
     // 出荷日の初期値は日本時間の今日(受注日と同じ。PR #15 の AIレビュー)
     [Fact]
     public async Task 出荷日の初期値は_サーバーがUTCでも日本時間の今日()
     {
         var (order, first, _) = await SeedApprovedOrderAsync(10m, 5m);
         var shipment = await ShipmentAsync(order.Id, (first, 4m));
-        _screen.Services.AddSingleton<TimeProvider>(new FixedClock(new DateTimeOffset(2026, 11, 9, 16, 0, 0, TimeSpan.Zero))); // 日本時間 11/10 1:00(実行する日と重ならない日にする)
         var page = OpenDetail(order.Id, Roles.Sales);
         WaitForShipment(page, shipment.Id);
 
@@ -340,13 +363,13 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
     {
         var user = TestUser.With(roles);
         _screen.Services.AddSingleton<ICurrentUser>(user);
-        _screen.Services.TryAddSingleton(TimeProvider.System); // 時計を決めたテストは、先に登録しておく
+        _screen.Services.AddSingleton<TimeProvider>(Clock);
         _screen.Services.AddSingleton(Orders(roles));
         _screen.Services.AddSingleton(new MasterUseCases(Sessions(user), user));
     }
 
     private SalesOrderUseCases Orders(params string[] roles) =>
-        new(Sessions(TestUser.With(roles)), TestUser.With(roles), ApprovalThreshold.Default);
+        new(Sessions(TestUser.With(roles)), TestUser.With(roles), Clock, ApprovalThreshold.Default);
 
     // 得意先 C001 に、P001(105円)と P002(33.33円)の2行。承認済。明細の id を返す
     private async Task<(SalesOrder Order, long First, long Second)> SeedApprovedOrderAsync(decimal first, decimal second)
@@ -371,11 +394,4 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
 
     private static void WaitForShipment(IRenderedComponent<SalesOrderDetail> page, long shipmentId) =>
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll($"#shipment-{shipmentId}")), Wait);
-
-    // 入力のたびに描き直されるので、要素は毎回探し直し、値が画面に入ったのを見てから次へ進む(MasterPageTests と同じ)
-    private static void Type<TPage>(IRenderedComponent<TPage> page, string selector, string value) where TPage : IComponent
-    {
-        page.Find(selector).Change(value);
-        page.WaitForAssertion(() => Assert.Equal(value, page.Find(selector).GetAttribute("value") ?? ""), Wait);
-    }
 }

@@ -294,11 +294,4 @@ public class InvoicePageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
     // 請求先の選択肢が読み込まれてから操作する
     private static void WaitForForm(IRenderedComponent<NewInvoice> page) =>
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("#billing-customer option[value=C001]")), Wait);
-
-    // 入力のたびに描き直されるので、要素は毎回探し直し、値が画面に入ったのを見てから次へ進む(MasterPageTests と同じ)
-    private static void Type<TPage>(IRenderedComponent<TPage> page, string selector, string value) where TPage : IComponent
-    {
-        page.Find(selector).Change(value);
-        page.WaitForAssertion(() => Assert.Equal(value, page.Find(selector).GetAttribute("value") ?? ""), Wait);
-    }
 }

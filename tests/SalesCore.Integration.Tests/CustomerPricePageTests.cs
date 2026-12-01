@@ -167,11 +167,4 @@ public class CustomerPricePageTests(DatabaseFixture fixture) : DatabaseTest(fixt
     }
 
     private MasterUseCases Masters(params string[] roles) => new(Sessions(TestUser.With(roles)), TestUser.With(roles));
-
-    // 入れた値が画面に入ったのを見てから次へ進む(MasterPageTests と同じ)
-    private static void Type(IRenderedComponent<CustomerPrices> page, string selector, string value)
-    {
-        page.Find(selector).Change(value);
-        page.WaitForAssertion(() => Assert.Equal(value, page.Find(selector).GetAttribute("value") ?? ""), Wait);
-    }
 }

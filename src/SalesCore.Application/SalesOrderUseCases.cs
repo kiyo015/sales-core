@@ -10,8 +10,9 @@ namespace SalesCore.Application;
 /// (番号以外のシャドウプロパティ: 得意先・商品・倉庫)を埋める。番号は DB が振る。
 /// DbContext は操作ごとに作って捨てる(<paramref name="sessions"/>)。画面ではユースケースが回線の間ずっと生きるので、
 /// 前の操作で読んだデータを次の操作に持ち越さない(本人の決定 2026-10-30。CircuitLifetimeTests)。
+/// 「今日」(出荷日の上限)は、サーバーの時計の日本時間で決める。
 /// </summary>
-public sealed class SalesOrderUseCases(IDbContextFactory<SalesCoreDbContext> sessions, ICurrentUser user, ApprovalThreshold threshold)
+public sealed class SalesOrderUseCases(IDbContextFactory<SalesCoreDbContext> sessions, ICurrentUser user, TimeProvider clock, ApprovalThreshold threshold)
 {
     /// <summary>
     /// 受注を登録する。単価を省くと、受注日に有効な請求先の得意先別単価、無ければ商品の標準単価(<see cref="CustomerPrice.UnitPriceFor"/>)。
@@ -226,6 +227,9 @@ public sealed class SalesOrderUseCases(IDbContextFactory<SalesCoreDbContext> ses
                 .Include(s => s.Lines).ThenInclude(l => l.OrderLine).SingleOrDefaultAsync(s => s.Id == id)
             ?? throw new NotFoundException($"出荷 {id} が無い。");
         MonthlyClosing.EnsureOpen(await MonthlyClosingUseCases.LatestAsync(db), request.ShippedOn, "出荷日");
+        // 出荷日(売上日)は日本時間の今日まで(2026-12-01 本人の決定)。先の日付だと、まだ来ていない日の売上が立つ
+        var today = clock.Today();
+        if (request.ShippedOn > today) throw new InvalidInputException($"出荷日 {request.ShippedOn:yyyy-MM-dd} は、今日({today:yyyy-MM-dd})より先にできない。");
 
         var record = shipment.Confirm(request.ShippedOn);
         db.Add(record);

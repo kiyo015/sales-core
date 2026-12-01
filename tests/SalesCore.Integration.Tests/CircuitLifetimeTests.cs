@@ -39,7 +39,7 @@ public class CircuitLifetimeTests(DatabaseFixture fixture) : DatabaseTest(fixtur
         var user = TestUser.With(Roles.Sales);
         SalesOrderUseCases? screen = null;
         var secondClick = new RunOnceBeforeSave(async () => await screen!.ApproveAsync(_orderId));
-        screen = new SalesOrderUseCases(new TestSessions(() => CreateAnotherSession(user, secondClick)), user, ApprovalThreshold.Default);
+        screen = new SalesOrderUseCases(new TestSessions(() => CreateAnotherSession(user, secondClick)), user, TimeProvider.System, ApprovalThreshold.Default);
         _orderId = (await screen.CreateAsync(new CreateSalesOrder("C001", Day, [new CreateSalesOrderLine("P001", 1m)]))).Id;
         secondClick.Arm();
 
@@ -56,7 +56,7 @@ public class CircuitLifetimeTests(DatabaseFixture fixture) : DatabaseTest(fixtur
     private long _orderId;
 
     // 回線1本ぶんのユースケース。本番の画面と同じく、同じインスタンスを操作をまたいで使う
-    private SalesOrderUseCases Circuit(TestUser user) => new(Sessions(user), user, ApprovalThreshold.Default);
+    private SalesOrderUseCases Circuit(TestUser user) => new(Sessions(user), user, TimeProvider.System, ApprovalThreshold.Default);
 
     // 準備ができてから(Arm)、最初の保存の直前に1回だけ、別の操作を割り込ませる
     private sealed class RunOnceBeforeSave(Func<Task> interrupt) : SaveChangesInterceptor
