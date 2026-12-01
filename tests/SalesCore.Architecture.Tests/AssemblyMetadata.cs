@@ -22,6 +22,37 @@ internal static class AssemblyMetadata
         .Distinct()
         .ToList();
 
+    /// <summary>
+    /// 「型名.メンバー名」のメンバーを呼ぶ型(入れ子は一番外側の型)を並べる。メソッドの中身(IL)に、そのメンバーの番号(4バイト)が出てくるかを見る。
+    /// たまたま同じ並びでも「呼んでいる」とするので、見逃す方には外れない。
+    /// </summary>
+    public static List<string> CallersOf(string assemblyName, string member)
+    {
+        using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, assemblyName + ".dll"));
+        using var pe = new PEReader(stream);
+        var metadata = pe.GetMetadataReader();
+        var tokens = metadata.MemberReferences
+            .Where(handle => $"{ParentTypeName(metadata, metadata.GetMemberReference(handle).Parent)}.{metadata.GetString(metadata.GetMemberReference(handle).Name)}" == member)
+            .Select(handle => BitConverter.GetBytes(MetadataTokens.GetToken(handle)))
+            .ToList();
+        return metadata.MethodDefinitions
+            .Select(metadata.GetMethodDefinition)
+            .Where(method => method.RelativeVirtualAddress != 0)
+            .Where(method => tokens.Any(token => pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes().AsSpan().IndexOf(token) >= 0))
+            .Select(method => OutermostTypeName(metadata, method.GetDeclaringType()))
+            .Distinct()
+            .ToList();
+    }
+
+    // 非同期のメソッドやラムダの中身は、コンパイラが作る入れ子の型に入る
+    private static string OutermostTypeName(MetadataReader metadata, TypeDefinitionHandle handle)
+    {
+        var type = metadata.GetTypeDefinition(handle);
+        while (!type.GetDeclaringType().IsNil) type = metadata.GetTypeDefinition(type.GetDeclaringType());
+        var ns = metadata.GetString(type.Namespace);
+        return ns.Length == 0 ? metadata.GetString(type.Name) : $"{ns}.{metadata.GetString(type.Name)}";
+    }
+
     // ExecuteSqlRaw("...") などに渡した文字列は、DLL の「ユーザー文字列」領域に入る
     public static IEnumerable<string> UserStrings(MetadataReader metadata)
     {

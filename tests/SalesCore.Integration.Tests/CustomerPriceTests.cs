@@ -17,7 +17,7 @@ public class CustomerPriceTests(DatabaseFixture fixture) : DatabaseTest(fixture)
 
     private MasterUseCases Masters() => new(Sessions(Admin), Admin);
 
-    private SalesOrderUseCases Orders() => new(Sessions(Admin), Admin, ApprovalThreshold.Default);
+    private SalesOrderUseCases Orders() => new(Sessions(Admin), Admin, TimeProvider.System, ApprovalThreshold.Default);
 
     private async Task<decimal> OrderedUnitPriceAsync(string customerCode, DateOnly orderedOn, decimal? specified = null)
     {

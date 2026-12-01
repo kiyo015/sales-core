@@ -16,12 +16,18 @@ public static class E2EScreens
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "ログアウト" })).ToBeVisibleAsync();
     }
 
+    /// <summary>選択肢が読み込まれるのを待って選ぶ。</summary>
+    public static async Task SelectAsync(IPage page, string selector, string value)
+    {
+        await page.Locator($"{selector} option[value='{value}']").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await page.SelectOptionAsync(selector, value);
+    }
+
     /// <summary>受注の登録の画面で受注を登録し、受注の画面に移ったところで受注の ID を返す。</summary>
     public static async Task<long> RegisterOrderAsync(IPage page, string customer, string orderedOn, params (string Product, string Quantity)[] lines)
     {
         await page.GotoAsync("/orders/new");
-        await page.Locator($"#customer option[value='{customer}']").WaitForAsync(new() { State = WaitForSelectorState.Attached });
-        await page.SelectOptionAsync("#customer", customer);
+        await SelectAsync(page, "#customer", customer);
         await page.FillAsync("#ordered-on", orderedOn);
         for (var i = 0; i < lines.Length; i++)
         {
@@ -40,8 +46,7 @@ public static class E2EScreens
     public static async Task ShipAsync(IPage page, string warehouse, string shippedOn, params (string Product, string Quantity)[] lines)
     {
         await page.ClickAsync("a.new-shipment");
-        await page.Locator($"#warehouse option[value='{warehouse}']").WaitForAsync(new() { State = WaitForSelectorState.Attached });
-        await page.SelectOptionAsync("#warehouse", warehouse);
+        await SelectAsync(page, "#warehouse", warehouse);
         foreach (var (product, quantity) in lines)
         {
             await page.Locator("tbody tr", new() { HasText = product }).Locator("input").FillAsync(quantity);

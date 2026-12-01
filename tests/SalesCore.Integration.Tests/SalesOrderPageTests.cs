@@ -439,7 +439,7 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
     }
 
     private SalesOrderUseCases Orders(params string[] roles) =>
-        new(Sessions(TestUser.With(roles)), TestUser.With(roles), ApprovalThreshold.Default);
+        new(Sessions(TestUser.With(roles)), TestUser.With(roles), TimeProvider.System, ApprovalThreshold.Default);
 
     // 得意先 C001 に、標準税率の商品 P001(105円)を quantity 個
     private async Task<SalesOrder> SeedOrderAsync(decimal quantity)
@@ -469,7 +469,7 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         var gated = new GatedSessions(Sessions(user));
         _screen.Services.AddSingleton<ICurrentUser>(user);
         _screen.Services.TryAddSingleton(TimeProvider.System);
-        _screen.Services.AddSingleton(new SalesOrderUseCases(gated, user, ApprovalThreshold.Default));
+        _screen.Services.AddSingleton(new SalesOrderUseCases(gated, user, TimeProvider.System, ApprovalThreshold.Default));
         _screen.Services.AddSingleton(new MasterUseCases(Sessions(user), user));
         return (_screen.Render<NewSalesOrder>(), gated);
     }

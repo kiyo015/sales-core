@@ -35,7 +35,7 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
     public async Task DisposeAsync()
     {
         foreach (var context in _contexts) await context.DisposeAsync();
-        await app.SetClockAsync(null); // ほかのテストは本当の今日で動く
+        await app.SetClockAsync(null); // 利用者を作らないテストも、本当の今日で動く(利用者を作るテストは、始めにも戻す)
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
     {
         try
         {
-            // ── 10/1 営業: 見積 → 提出 → 受注(受注日は時計の今日)→ 承認 → 10箱を出荷 ──
+            // ── 10/1 営業: 見積 → 提出 → 受注(受注日は時計の今日)→ 承認。10/10 に10箱を出荷(出荷日は今日まで) ──
             var sales = await LogInAtAsync("2025-10-01 09:00", _data.Sales);
             await sales.GotoAsync("/quotations/new");
             await SelectAsync(sales, "#customer", _data.Branch);
@@ -62,6 +62,8 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
             var orderUrl = sales.Url;
             await sales.ClickAsync("button.approve");
             await Expect(sales.Locator("dd.status")).ToHaveTextAsync("承認済");
+            sales = await LogInAtAsync("2025-10-10 09:00", _data.Sales);
+            await sales.GotoAsync(orderUrl);
             await ShipAsync(sales, _data.Warehouse, "2025-10-10", (_data.Bolt, "10"));
             await Expect(sales.Locator("dd.status")).ToHaveTextAsync("一部出荷");
 
@@ -149,12 +151,6 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
         _failures.Watch(page);
         await LogInAsync(page, user);
         return page;
-    }
-
-    private static async Task SelectAsync(IPage page, string selector, string value)
-    {
-        await page.Locator($"{selector} option[value='{value}']").WaitForAsync(new() { State = WaitForSelectorState.Attached });
-        await page.SelectOptionAsync(selector, value);
     }
 
     private async Task CloseInvoiceAsync(IPage page, string closingDate, string previous, string received, string carriedOver, string salesAmount, string tax, string total)

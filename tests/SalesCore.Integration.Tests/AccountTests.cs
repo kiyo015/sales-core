@@ -26,8 +26,8 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     public async Task ログインの成功と失敗とロックは_利用者名と結果をログに残し_パスワードは残さない()
     {
         var (account, _, identity) = await SetUpAsync();
-        await account.CreateUserAsync("yamada", "山田 太郎", Password);
-        await account.CreateUserAsync("suzuki", "鈴木 花子", Password);
+        await account.EnsureUserAsync("yamada", "山田 太郎", Password);
+        await account.EnsureUserAsync("suzuki", "鈴木 花子", Password);
         var suzuki = await identity.Users.SingleAsync(u => u.UserName == "suzuki");
         suzuki.IsActive = false;
         await identity.SaveChangesAsync();
@@ -56,7 +56,7 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     public async Task 正しいパスワードでログインでき_認証のCookieが出る()
     {
         var (account, http, _) = await SetUpAsync();
-        await account.CreateUserAsync("yamada", "山田 太郎", Password);
+        await account.EnsureUserAsync("yamada", "山田 太郎", Password);
 
         Assert.Equal(SignInOutcome.Succeeded, await account.SignInAsync("yamada", Password));
         Assert.Contains(SetCookies(http), c => c.StartsWith(AuthCookie + "=", StringComparison.Ordinal) && !IsExpired(c));
@@ -66,7 +66,7 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     public async Task ログアウトすると_認証のCookieが消される()
     {
         var (account, http, _) = await SetUpAsync();
-        await account.CreateUserAsync("yamada", "山田 太郎", Password);
+        await account.EnsureUserAsync("yamada", "山田 太郎", Password);
         await account.SignInAsync("yamada", Password);
         http.Response.Headers.Remove("Set-Cookie");
 
@@ -79,7 +79,7 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     public async Task パスワードが違う時と利用者名が無い時は_同じ失敗になる()
     {
         var (account, http, _) = await SetUpAsync();
-        await account.CreateUserAsync("yamada", "山田 太郎", Password);
+        await account.EnsureUserAsync("yamada", "山田 太郎", Password);
 
         Assert.Equal(SignInOutcome.Failed, await account.SignInAsync("yamada", "wrong password!!"));
         Assert.Equal(SignInOutcome.Failed, await account.SignInAsync("nobody", Password));
@@ -90,7 +90,7 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     public async Task 続けて4回間違えても_正しいパスワードなら入れる()
     {
         var (account, _, _) = await SetUpAsync();
-        await account.CreateUserAsync("yamada", "山田 太郎", Password);
+        await account.EnsureUserAsync("yamada", "山田 太郎", Password);
 
         for (var i = 0; i < 4; i++) await account.SignInAsync("yamada", "wrong password!!");
 
@@ -103,7 +103,7 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     public async Task ログインに成功すると_失敗の回数は0に戻る()
     {
         var (account, _, _) = await SetUpAsync();
-        await account.CreateUserAsync("yamada", "山田 太郎", Password);
+        await account.EnsureUserAsync("yamada", "山田 太郎", Password);
 
         for (var i = 0; i < 4; i++) await account.SignInAsync("yamada", "wrong password!!");
         Assert.Equal(SignInOutcome.Succeeded, await account.SignInAsync("yamada", Password));
@@ -120,7 +120,7 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     public async Task 利用者名かパスワードが空なら_例外でなく失敗になる(string? userName, string? password)
     {
         var (account, _, _) = await SetUpAsync();
-        await account.CreateUserAsync("yamada", "山田 太郎", Password);
+        await account.EnsureUserAsync("yamada", "山田 太郎", Password);
 
         Assert.Equal(SignInOutcome.Failed, await account.SignInAsync(userName, password));
     }
@@ -129,7 +129,7 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     public async Task 続けて5回間違えるとロックされ_正しいパスワードでも入れない()
     {
         var (account, _, _) = await SetUpAsync();
-        await account.CreateUserAsync("yamada", "山田 太郎", Password);
+        await account.EnsureUserAsync("yamada", "山田 太郎", Password);
 
         for (var i = 0; i < 5; i++) await account.SignInAsync("yamada", "wrong password!!");
 
@@ -143,7 +143,7 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     public async Task ロックの期限は15分後で_期限を過ぎれば入れる()
     {
         var (account, _, identity) = await SetUpAsync();
-        await account.CreateUserAsync("yamada", "山田 太郎", Password);
+        await account.EnsureUserAsync("yamada", "山田 太郎", Password);
 
         var before = DateTimeOffset.UtcNow;
         for (var i = 0; i < 5; i++) await account.SignInAsync("yamada", "wrong password!!");
@@ -165,7 +165,7 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     public async Task 無効にした利用者は_正しいパスワードでも入れない()
     {
         var (account, http, identity) = await SetUpAsync();
-        await account.CreateUserAsync("yamada", "山田 太郎", Password);
+        await account.EnsureUserAsync("yamada", "山田 太郎", Password);
         var user = await identity.Users.SingleAsync(u => u.UserName == "yamada");
         user.IsActive = false;
         await identity.SaveChangesAsync();
@@ -197,7 +197,7 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     {
         var (account, _, _) = await SetUpAsync();
 
-        await Assert.ThrowsAsync<InvalidInputException>(() => account.CreateUserAsync("yamada", "山田 太郎", password));
+        await Assert.ThrowsAsync<InvalidInputException>(() => account.EnsureUserAsync("yamada", "山田 太郎", password));
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     {
         var (account, _, _) = await SetUpAsync();
 
-        await account.CreateUserAsync("yamada", "山田 太郎", "abcdefghijkl"); // 英小文字だけの12文字
+        await account.EnsureUserAsync("yamada", "山田 太郎", "abcdefghijkl"); // 英小文字だけの12文字
 
         Assert.Equal(SignInOutcome.Succeeded, await account.SignInAsync("yamada", "abcdefghijkl"));
     }
@@ -299,7 +299,7 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     public async Task DBにはパスワードの平文が無く_ハッシュだけが入る()
     {
         var (account, _, _) = await SetUpAsync();
-        await account.CreateUserAsync("yamada", "山田 太郎", Password);
+        await account.EnsureUserAsync("yamada", "山田 太郎", Password);
 
         // 利用者の行の全部の列を1つの文字列にして、平文が入っていないことを確かめる
         var row = await Db.Database

@@ -281,7 +281,7 @@ public class QuotationPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         new(Sessions(TestUser.With(roles)), TestUser.With(roles), _clock, ApprovalThreshold.Default);
 
     private SalesOrderUseCases Orders(params string[] roles) =>
-        new(Sessions(TestUser.With(roles)), TestUser.With(roles), ApprovalThreshold.Default);
+        new(Sessions(TestUser.With(roles)), TestUser.With(roles), _clock, ApprovalThreshold.Default);
 
     // 本社 C001 の P001 に、2030-04-01 から無期限で 90円(標準単価は 105円)
     private async Task SeedCustomerPriceAsync()

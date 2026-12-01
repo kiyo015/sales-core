@@ -22,6 +22,7 @@ public sealed record E2EData(string HeadOffice, string Branch, string Bolt, stri
 {
     public static async Task<E2EData> SeedAsync(WebAppFixture fixture)
     {
+        await fixture.SetClockAsync(null); // 前のテストが動かした時計を、戻し忘れても引き継がない(どの順で動いても、本当の今日から始める)
         var run = DateTime.UtcNow.ToString("MMddHHmmssfff"); // 13文字。コードは20文字まで
         var data = new E2EData($"H{run}", $"B{run}", $"P{run}A", $"P{run}B", $"W{run}",
             new E2EUser($"sales-{run}", NewPassword()), new E2EUser($"accounting-{run}", NewPassword()), new E2EUser($"admin-{run}", NewPassword()));
