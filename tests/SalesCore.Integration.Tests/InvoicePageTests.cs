@@ -17,15 +17,13 @@ public class InvoicePageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
 {
     private readonly BunitContext _screen = new();
 
-    // ユースケースは本物の DB を使うので、描き直しを待つ時間を長めにする(MasterPageTests と同じ)
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
-
     // 日本時間 2030-10-31 1:00(UTC では 10/30)。締め日の初期値が、次の誤りのどれでも違う日付になるようにする。
     // ・今日をサーバーの時計で決める → 実行する日(2026年など)の最近の締め日
     // ・今日を UTC で決める → 2030-09-30
     // 月末締めの「最近の締め日」は月の中のどの日でも同じなので、実行する日と重ねないだけでは見分けられない
     // (2026-11-05 は時計を実行した日と同じ日にし、11/06 に直す時にこのことに気付いた)
-    private static readonly FixedClock Clock = new(new DateTimeOffset(2030, 10, 30, 16, 0, 0, TimeSpan.Zero));
+    // テストごとに作る(FixedClock は時刻を進められるので、クラスで共有するとテストの間で漏れる。PR #34 の AIレビュー3回目の Minor 3)
+    private readonly FixedClock _clock = new(new DateTimeOffset(2030, 10, 30, 16, 0, 0, TimeSpan.Zero));
 
     private static readonly DateOnly LatestClosingDate = new(2030, 10, 31);
 
@@ -182,7 +180,7 @@ public class InvoicePageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
         var accounting = Invoices(Roles.Accounting);
         await accounting.CloseAsync(new CloseInvoice("C001", October31));
         var user = TestUser.With(Roles.Accounting);
-        await new ReceiptUseCases(Sessions(user), user, Clock).RegisterAsync(new RegisterReceipt("C001", new DateOnly(2026, 11, 10), 1000m));
+        await new ReceiptUseCases(Sessions(user), user, _clock).RegisterAsync(new RegisterReceipt("C001", new DateOnly(2026, 11, 10), 1000m));
         await ShipAsync(scenario, m, m.Branch, 1m, new DateOnly(2026, 11, 5)); // 11月 116円
         await scenario.EndRequestAsync();
 
@@ -264,11 +262,11 @@ public class InvoicePageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
     private void Register(string[] roles)
     {
         _screen.Services.AddSingleton<ICurrentUser>(TestUser.With(roles));
-        _screen.Services.TryAddSingleton<TimeProvider>(Clock);
+        _screen.Services.TryAddSingleton<TimeProvider>(_clock);
         _screen.Services.AddSingleton(Invoices(roles));
     }
 
-    private InvoiceUseCases Invoices(params string[] roles) => new(Sessions(TestUser.With(roles)), Clock, TestUser.With(roles));
+    private InvoiceUseCases Invoices(params string[] roles) => new(Sessions(TestUser.With(roles)), _clock, TestUser.With(roles));
 
     // 支店(C002、請求先は本社 C001)に 105円(10%)を3箱、10/5 に出荷。本社の10月末の請求書: 315円、税 32円、計 347円。
     // otherCompany なら、別の会社(C003)にも 10/6 に1箱

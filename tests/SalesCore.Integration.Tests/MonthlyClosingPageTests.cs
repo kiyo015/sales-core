@@ -20,7 +20,6 @@ namespace SalesCore.Integration.Tests;
 public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), IDisposable
 {
     private readonly List<BunitContext> _screens = [];
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
     private readonly TimeProvider _clock = new FixedClock(new DateTimeOffset(2030, 12, 1, 0, 30, 0, TimeSpan.FromHours(9)));
 
     // 次に締める月を出し、締めると詳細の画面に移る。締めた月は一覧に出て、次は翌月。終わっていない月はボタンを押せない

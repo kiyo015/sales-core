@@ -16,6 +16,13 @@ public static class E2EScreens
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "ログアウト" })).ToBeVisibleAsync();
     }
 
+    /// <summary>
+    /// 画面の中の移動(登録の後の NavigateTo など)で、URL が変わるのを待つ。URL だけを見る。
+    /// WaitForURLAsync は URL が合った後に読み込みの終わり(load)も待つ。2026-12-02 の CI で、入金の詳細に移り終えて中身も出ている画面のまま、
+    /// 30秒待って時間切れになった(画面の中の移動では新しい文書を読まない)。
+    /// </summary>
+    public static Task WaitForPageAsync(IPage page, Regex url) => Expect(page).ToHaveURLAsync(url, new() { Timeout = 30_000 });
+
     /// <summary>選択肢が読み込まれるのを待って選ぶ。</summary>
     public static async Task SelectAsync(IPage page, string selector, string value)
     {
@@ -38,7 +45,7 @@ public static class E2EScreens
             await page.FillAsync($"#quantity-{i}", lines[i].Quantity);
         }
         await page.GetByRole(AriaRole.Button, new() { Name = "登録" }).ClickAsync();
-        await page.WaitForURLAsync(new Regex(@"/orders/\d+$"));
+        await WaitForPageAsync(page, new Regex(@"/orders/\d+$"));
         return long.Parse(Regex.Match(page.Url, @"/orders/(\d+)$").Groups[1].Value);
     }
 
@@ -52,7 +59,7 @@ public static class E2EScreens
             await page.Locator("tbody tr", new() { HasText = product }).Locator("input").FillAsync(quantity);
         }
         await page.GetByRole(AriaRole.Button, new() { Name = "指示" }).ClickAsync();
-        await page.WaitForURLAsync(new Regex(@"/orders/\d+$"));
+        await WaitForPageAsync(page, new Regex(@"/orders/\d+$"));
 
         // 指示のままの出荷は1件だけ。確定すると「指示」の行が無くなる
         var instructed = page.Locator("table.shipments tbody tr", new() { HasText = "指示を取消" });

@@ -53,12 +53,12 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
             await Expect(sales.Locator("#unit-price-0")).Not.ToHaveValueAsync("");
             await sales.FillAsync("#quantity-0", "12");
             await sales.GetByRole(AriaRole.Button, new() { Name = "登録" }).ClickAsync();
-            await sales.WaitForURLAsync(new Regex(@"/quotations/\d+$"));
+            await WaitForPageAsync(sales, new Regex(@"/quotations/\d+$"));
             await Expect(sales.Locator("dd.amount")).ToHaveTextAsync("1,260 円");
             await sales.ClickAsync("button.submit");
             await Expect(sales.Locator("dd.status")).ToHaveTextAsync("提出済");
             await sales.ClickAsync("button.order");
-            await sales.WaitForURLAsync(new Regex(@"/orders/\d+$"));
+            await WaitForPageAsync(sales, new Regex(@"/orders/\d+$"));
             var orderUrl = sales.Url;
             await sales.ClickAsync("button.approve");
             await Expect(sales.Locator("dd.status")).ToHaveTextAsync("承認済");
@@ -159,7 +159,7 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
         await SelectAsync(page, "#billing-customer", _data.HeadOffice);
         await Expect(page.Locator("#closing-date")).ToHaveValueAsync(closingDate); // 初期値は、時計の今日以前で最近の締め日(今日が締め日)
         await page.GetByRole(AriaRole.Button, new() { Name = "締める" }).ClickAsync();
-        await page.WaitForURLAsync(new Regex(@"/invoices/\d+$"));
+        await WaitForPageAsync(page, new Regex(@"/invoices/\d+$"));
         // 上から 前回請求額・入金額・繰越額・今回売上・消費税・請求額
         await Expect(page.Locator("table.amounts tr:nth-child(-n+6) td")).ToHaveTextAsync([previous, received, carriedOver, salesAmount, tax, total]);
     }
@@ -176,7 +176,7 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
     {
         await FillReceiptAsync(page, receivedOn, amount);
         await page.GetByRole(AriaRole.Button, new() { Name = "登録" }).ClickAsync();
-        await page.WaitForURLAsync(new Regex(@"/receipts/\d+$"));
+        await WaitForPageAsync(page, new Regex(@"/receipts/\d+$"));
     }
 
     // 次に締める月を締め、移った先の月の画面で、請求先(本社)の行と合計を確かめる
@@ -185,7 +185,7 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
         await page.GotoAsync("/monthly-closings");
         await Expect(page.Locator(".next-month")).ToHaveTextAsync($"{year}年{month}月");
         await page.ClickAsync("button.close-month");
-        await page.WaitForURLAsync(new Regex($"/monthly-closings/{year}/{month}$"));
+        await WaitForPageAsync(page, new Regex($"/monthly-closings/{year}/{month}$"));
         var amounts = new[] { opening, salesAmount, tax, received, closing };
         await Expect(page.Locator("table.balances tbody td")).ToHaveTextAsync([_data.HeadOffice, "E2E 本社", .. amounts]); // 支店の売上も本社の1行に入る
         await Expect(page.Locator("table.balances tfoot td")).ToHaveTextAsync(amounts);

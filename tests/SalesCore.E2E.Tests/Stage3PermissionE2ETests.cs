@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using SalesCore.Application;
+using SalesCore.Infrastructure.Persistence.Identity;
 using Xunit.Abstractions;
 using static SalesCore.E2E.Tests.E2EScreens;
 
@@ -45,11 +47,18 @@ public sealed class Stage3PermissionE2ETests(WebAppFixture app, ITestOutputHelpe
     public async Task 段階3の操作は_役割の表のとおりに画面に出て_押せば結果が変わり_できない役割では変わらない(string role)
     {
         var data = await E2EData.SeedAsync(app);
-        await using var provider = AdminServices();
+        await using var provider = await AdminServicesAsync(data);
         await using var scope = provider.CreateAsyncScope();
         var quotations = scope.ServiceProvider.GetRequiredService<QuotationUseCases>();
         var receipts = scope.ServiceProvider.GetRequiredService<ReceiptUseCases>();
         var masters = scope.ServiceProvider.GetRequiredService<MasterUseCases>();
+
+        // 前提: 操作の日付(2026-10-20・21)は本当の今日より前で、その月はまだ締めていない(締めたら入金・単価の操作が理由で止まる)。
+        // ほかのテストが締めるのは 2025年12月まで(CLAUDE.md の端から端までの日付の住み分け)。崩れたら、ここで理由を示して落ちる
+        Assert.True(TimeProvider.System.Today() > Day.AddDays(1), $"本当の今日が {Day.AddDays(1)} より後であることを前提にしている。");
+        var closed = await scope.ServiceProvider.GetRequiredService<MonthlyClosingUseCases>().ListAsync();
+        Assert.False(closed.Any(c => c.Year * 12 + c.Month >= Day.Year * 12 + Day.Month),
+            $"{Day.Year}年{Day.Month}月以後を締めていないことを前提にしている(締めた月: {string.Join("・", closed.Select(c => $"{c.Year}/{c.Month}"))})。");
         var operations = await OperationsAsync(ByRole[role], data, quotations, receipts, masters);
 
         await using var context = await app.Browser.NewContextAsync(new() { BaseURL = app.BaseUrl });
@@ -74,7 +83,7 @@ public sealed class Stage3PermissionE2ETests(WebAppFixture app, ITestOutputHelpe
                 if (operation.Changed is not null) changed = await operation.Changed();
 
                 output.WriteLine($"{role} × {operation.Name}: 画面に出た={offered}、結果が変わった={changed}(期待 {operation.Allowed})");
-                if (offered != operation.Allowed) mismatches.Add($"{role} × {operation.Name}: 画面に出た={offered}、期待 {operation.Allowed}");
+                if (offered != operation.Allowed) mismatches.Add($"{role} × {operation.Name}: 画面に出た={offered}、期待 {operation.Allowed}" + (operation.Allowed ? "(口が読み込みの終わり(Ready)より後に出る形に変わった可能性もある。AppearsAsync のコメント)" : ""));
                 if (operation.Changed is not null && changed != operation.Allowed) mismatches.Add($"{role} × {operation.Name}: 結果が変わった={changed}、期待 {operation.Allowed}");
             }
 
@@ -191,19 +200,11 @@ public sealed class Stage3PermissionE2ETests(WebAppFixture app, ITestOutputHelpe
             quotations.CreateAsync(new CreateQuotation(data.Branch, Day, new DateOnly(2099, 12, 31), [new CreateQuotationLine(data.Bolt, 1m)]));
     }
 
-    // 操作の口が出たか。月次締めの欄のように、読み込みの終わり(Ready)より後に出るものがあるので、少し待ってから「出ない」とする
-    private static async Task<bool> AppearsAsync(ILocator control)
-    {
-        try
-        {
-            await control.First.WaitForAsync(new() { Timeout = 1_000 });
-            return true;
-        }
-        catch (TimeoutException)
-        {
-            return false;
-        }
-    }
+    // 操作の口が出たか。読み込みの終わり(Ready)を待った後に、待たずに数える。
+    // 画面は読み込み(OnInitializedAsync)の途中で描き直さないので、Ready と口は同じ描画で出る(月次締めの欄は一覧の表と同じ描画)。
+    // 口が Ready より後に出る形に変わると、口が出るはずの役割(どの操作も管理者はできる)で「出ない」になって落ちる。
+    // そのため、待たずに数えても隠し忘れを見逃さない(2026-12-01 までは1秒待っていた。PR #34 の AIレビュー3回目の Minor 1)
+    private static async Task<bool> AppearsAsync(ILocator control) => await control.CountAsync() > 0;
 
     private static string PriceRow(E2EData data) => $"tbody tr:has-text('{data.HeadOffice}'):has-text('{data.Tea}')";
 
@@ -219,20 +220,29 @@ public sealed class Stage3PermissionE2ETests(WebAppFixture app, ITestOutputHelpe
         ("/masters/customer-prices", PriceRow(data), null),
     ];
 
-    // テストの中で管理者としてユースケースを呼ぶ(画面と同じ登録で、利用者だけを差し替える)
-    private ServiceProvider AdminServices()
+    // テストの中で管理者としてユースケースを呼ぶ(画面と同じ登録で、利用者だけを差し替える)。
+    // 作成者・更新者は、このテストの管理者の利用者の Id(業務ルール集「8.」。2026-12-02 まで "e2e-setup" だった)
+    private async Task<ServiceProvider> AdminServicesAsync(E2EData data)
     {
+        string adminId;
+        await using (var identity = E2EData.IdentityServices(app))
+        await using (var identityScope = identity.CreateAsyncScope())
+        {
+            var admin = await identityScope.ServiceProvider.GetRequiredService<UserManager<SalesCoreUser>>().FindByNameAsync(data.Admin.UserName);
+            adminId = admin?.Id ?? throw new InvalidOperationException("管理者の利用者がいない。");
+        }
+
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddSalesCore(app.ConnectionString);
-        services.AddSingleton<ICurrentUser>(new SetupAdmin());
+        services.AddSingleton<ICurrentUser>(new SetupAdmin(adminId));
         return services.BuildServiceProvider();
     }
 
-    private sealed class SetupAdmin : ICurrentUser
+    private sealed class SetupAdmin(string id) : ICurrentUser
     {
-        public string? UserId => "e2e-setup";
+        public string? UserId => id;
 
         public bool IsAuthenticated => true;
 
