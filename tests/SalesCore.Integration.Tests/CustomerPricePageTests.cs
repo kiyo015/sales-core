@@ -13,7 +13,6 @@ public class CustomerPricePageTests(DatabaseFixture fixture) : DatabaseTest(fixt
 {
     private readonly BunitContext _screen = new();
 
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
 
     [Fact]
     public async Task 管理者が改定すると_前の単価に末日が入り_両方が一覧に出る()

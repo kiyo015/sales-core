@@ -19,12 +19,12 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
     private readonly BunitContext _screen = new();
 
     // ユースケースは本物の DB を使うので、描き直しを待つ時間を長めにする(MasterPageTests と同じ)
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
 
     private static readonly DateOnly Day = new(2026, 11, 2);
 
     // 日本時間 11/10 0:30(UTC ではまだ 11/9)。実行する日と重ならない日にする
-    private static readonly FixedClock Clock = new(new DateTimeOffset(2026, 11, 9, 15, 30, 0, TimeSpan.Zero));
+    // テストごとに作る(FixedClock は時刻を進められるので、クラスで共有するとテストの間で漏れる。PR #34 の AIレビュー3回目の Minor 3)
+    private readonly FixedClock _clock = new(new DateTimeOffset(2026, 11, 9, 15, 30, 0, TimeSpan.Zero));
 
     // ── 指示 ──
     // 分納: 明細ごとに今回の数量を入れる。空にした明細は今回は出さない
@@ -363,13 +363,13 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
     {
         var user = TestUser.With(roles);
         _screen.Services.AddSingleton<ICurrentUser>(user);
-        _screen.Services.AddSingleton<TimeProvider>(Clock);
+        _screen.Services.AddSingleton<TimeProvider>(_clock);
         _screen.Services.AddSingleton(Orders(roles));
         _screen.Services.AddSingleton(new MasterUseCases(Sessions(user), user));
     }
 
     private SalesOrderUseCases Orders(params string[] roles) =>
-        new(Sessions(TestUser.With(roles)), TestUser.With(roles), Clock, ApprovalThreshold.Default);
+        new(Sessions(TestUser.With(roles)), TestUser.With(roles), _clock, ApprovalThreshold.Default);
 
     // 得意先 C001 に、P001(105円)と P002(33.33円)の2行。承認済。明細の id を返す
     private async Task<(SalesOrder Order, long First, long Second)> SeedApprovedOrderAsync(decimal first, decimal second)

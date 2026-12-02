@@ -22,7 +22,6 @@ public class ReceiptPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
     private readonly List<BunitContext> _screens = [];
 
     // ユースケースは本物の DB を使うので、描き直しを待つ時間を長めにする(SalesOrderPageTests と同じ)
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
 
     private static readonly DateOnly ReceivedOn = new(2030, 12, 5);
     private readonly TimeProvider _clock = new FixedClock(new DateTimeOffset(2030, 12, 10, 0, 30, 0, TimeSpan.FromHours(9)));

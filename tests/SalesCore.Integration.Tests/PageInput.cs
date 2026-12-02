@@ -8,7 +8,8 @@ namespace SalesCore.Integration.Tests;
 /// <summary>画面のテスト(bUnit)の入力。</summary>
 internal static class PageInput
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    /// <summary>画面のテストが描画を待つ長さ。各テストのクラスもこれを使う(クラスごとに持つと値がずれる。PR #34 の AIレビュー3回目の Minor 4)。</summary>
+    public static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// 欄に値を入れ、画面に入ったのを見てから次へ進む。
