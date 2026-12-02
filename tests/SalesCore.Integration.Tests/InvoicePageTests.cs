@@ -17,7 +17,6 @@ public class InvoicePageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
 {
     private readonly BunitContext _screen = new();
 
-    // ユースケースは本物の DB を使うので、描き直しを待つ時間を長めにする(MasterPageTests と同じ)
 
     // 日本時間 2030-10-31 1:00(UTC では 10/30)。締め日の初期値が、次の誤りのどれでも違う日付になるようにする。
     // ・今日をサーバーの時計で決める → 実行する日(2026年など)の最近の締め日

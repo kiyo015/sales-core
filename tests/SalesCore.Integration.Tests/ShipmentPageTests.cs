@@ -18,7 +18,6 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
 {
     private readonly BunitContext _screen = new();
 
-    // ユースケースは本物の DB を使うので、描き直しを待つ時間を長めにする(MasterPageTests と同じ)
 
     private static readonly DateOnly Day = new(2026, 11, 2);
 

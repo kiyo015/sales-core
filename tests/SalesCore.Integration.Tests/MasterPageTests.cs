@@ -13,7 +13,6 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
 {
     private readonly BunitContext _screen = new();
 
-    // ユースケースは本物の DB を使うので、描き直しを待つ時間を長めにする(既定の1秒では CI の Release で足りないことがあった。2026-10-30)
 
     [Fact]
     public async Task 管理者は得意先を登録でき_一覧に出る()
