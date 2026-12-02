@@ -36,7 +36,7 @@ public sealed class SalesFlowE2ETests(WebAppFixture app, ITestOutputHelper outpu
             await Expect(sales.Locator("#unit-price-0")).Not.ToHaveValueAsync("");
             await sales.FillAsync("#quantity-0", "3");
             await sales.GetByRole(AriaRole.Button, new() { Name = "登録" }).ClickAsync();
-            await sales.WaitForURLAsync(new Regex(@"/quotations/\d+$"));
+            await WaitForPageAsync(sales, new Regex(@"/quotations/\d+$"));
             await Expect(sales.Locator("dd.status")).ToHaveTextAsync("作成中");
             await Expect(sales.Locator("dd.amount")).ToHaveTextAsync("315 円");
 
@@ -44,7 +44,7 @@ public sealed class SalesFlowE2ETests(WebAppFixture app, ITestOutputHelper outpu
             await Expect(sales.Locator("dd.status")).ToHaveTextAsync("提出済");
             await sales.ClickAsync("button.order");
 
-            await sales.WaitForURLAsync(new Regex(@"/orders/\d+$"));
+            await WaitForPageAsync(sales, new Regex(@"/orders/\d+$"));
             await Expect(sales.Locator("dd.status")).ToHaveTextAsync("受付");
             await Expect(sales.Locator("tbody tr")).ToHaveCountAsync(1);
             failures.AssertNone();
@@ -95,7 +95,7 @@ public sealed class SalesFlowE2ETests(WebAppFixture app, ITestOutputHelper outpu
             // 初期値(今日以前で最近の締め日)は実行する日で変わるので、締め日は入れる
             await accounting.FillAsync("#closing-date", "2026-10-31");
             await accounting.GetByRole(AriaRole.Button, new() { Name = "締める" }).ClickAsync();
-            await accounting.WaitForURLAsync(new Regex(@"/invoices/\d+$"));
+            await WaitForPageAsync(accounting, new Regex(@"/invoices/\d+$"));
 
             await Expect(accounting.Locator("dd.billing-customer")).ToHaveTextAsync(data.HeadOffice);
             await Expect(accounting.Locator("table.tax-summaries tbody tr")).ToHaveTextAsync([new Regex(@"^10\s*315\s*32$"), new Regex(@"^8\s*100\s*8$")]);
@@ -110,7 +110,7 @@ public sealed class SalesFlowE2ETests(WebAppFixture app, ITestOutputHelper outpu
             await Expect(accounting.Locator("table.outstanding-invoices tbody tr")).ToHaveTextAsync([new Regex(@"2026-10-31\s*455$")]);
             await accounting.FillAsync("#amount", "300");
             await accounting.GetByRole(AriaRole.Button, new() { Name = "登録" }).ClickAsync();
-            await accounting.WaitForURLAsync(new Regex(@"/receipts/\d+$"));
+            await WaitForPageAsync(accounting, new Regex(@"/receipts/\d+$"));
             await Expect(accounting.Locator("table.allocations tbody tr")).ToHaveTextAsync([new Regex(@"2026-10-31\s*300$")]);
             await Expect(accounting.Locator("dd.unallocated")).ToHaveTextAsync("0");
 
