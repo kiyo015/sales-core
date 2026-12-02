@@ -18,7 +18,6 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
 {
     private readonly BunitContext _screen = new();
 
-
     private static readonly DateOnly Day = new(2026, 11, 2);
 
     // 日本時間 11/10 0:30(UTC ではまだ 11/9)。実行する日と重ならない日にする

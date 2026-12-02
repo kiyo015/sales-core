@@ -17,7 +17,6 @@ public class QuotationPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
 {
     private readonly BunitContext _screen = new();
 
-
     private static readonly DateOnly Today = new(2030, 4, 1);
     private static readonly DateOnly ValidUntil = new(2030, 4, 30);
     private TimeProvider _clock = new FixedClock(new DateTimeOffset(2030, 4, 1, 0, 30, 0, TimeSpan.FromHours(9)));

@@ -55,7 +55,7 @@ public sealed class Stage3PermissionE2ETests(WebAppFixture app, ITestOutputHelpe
 
         // 前提: 操作の日付(2026-10-20・21)は本当の今日より前で、その月はまだ締めていない(締めたら入金・単価の操作が理由で止まる)。
         // ほかのテストが締めるのは 2025年12月まで(CLAUDE.md の端から端までの日付の住み分け)。崩れたら、ここで理由を示して落ちる
-        Assert.True(DateOnly.FromDateTime(DateTime.UtcNow) > Day.AddDays(1), $"本当の今日が {Day.AddDays(1)} より後であることを前提にしている。");
+        Assert.True(TimeProvider.System.Today() > Day.AddDays(1), $"本当の今日が {Day.AddDays(1)} より後であることを前提にしている。");
         var closed = await scope.ServiceProvider.GetRequiredService<MonthlyClosingUseCases>().ListAsync();
         Assert.False(closed.Any(c => c.Year * 12 + c.Month >= Day.Year * 12 + Day.Month),
             $"{Day.Year}年{Day.Month}月以後を締めていないことを前提にしている(締めた月: {string.Join("・", closed.Select(c => $"{c.Year}/{c.Month}"))})。");

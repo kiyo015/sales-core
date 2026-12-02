@@ -17,7 +17,6 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
 {
     private readonly BunitContext _screen = new();
 
-
     private static readonly DateOnly Day = new(2026, 11, 2);
 
     [Fact]

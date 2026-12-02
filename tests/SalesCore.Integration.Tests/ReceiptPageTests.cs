@@ -21,7 +21,6 @@ public class ReceiptPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
     // 1つのテストで役割を変えて何度も開くので、開くたびに作る(サービスは最初に描いた後は足せない)
     private readonly List<BunitContext> _screens = [];
 
-
     private static readonly DateOnly ReceivedOn = new(2030, 12, 5);
     private readonly TimeProvider _clock = new FixedClock(new DateTimeOffset(2030, 12, 10, 0, 30, 0, TimeSpan.FromHours(9)));
 
