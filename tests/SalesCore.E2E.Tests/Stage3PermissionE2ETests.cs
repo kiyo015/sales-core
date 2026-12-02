@@ -83,7 +83,7 @@ public sealed class Stage3PermissionE2ETests(WebAppFixture app, ITestOutputHelpe
                 if (operation.Changed is not null) changed = await operation.Changed();
 
                 output.WriteLine($"{role} × {operation.Name}: 画面に出た={offered}、結果が変わった={changed}(期待 {operation.Allowed})");
-                if (offered != operation.Allowed) mismatches.Add($"{role} × {operation.Name}: 画面に出た={offered}、期待 {operation.Allowed}");
+                if (offered != operation.Allowed) mismatches.Add($"{role} × {operation.Name}: 画面に出た={offered}、期待 {operation.Allowed}" + (operation.Allowed ? "(口が読み込みの終わり(Ready)より後に出る形に変わった可能性もある。AppearsAsync のコメント)" : ""));
                 if (operation.Changed is not null && changed != operation.Allowed) mismatches.Add($"{role} × {operation.Name}: 結果が変わった={changed}、期待 {operation.Allowed}");
             }
 
