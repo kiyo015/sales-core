@@ -204,6 +204,7 @@ public sealed class Stage3PermissionE2ETests(WebAppFixture app, ITestOutputHelpe
     // 画面は読み込み(OnInitializedAsync)の途中で描き直さないので、Ready と口は同じ描画で出る(月次締めの欄は一覧の表と同じ描画)。
     // 口が Ready より後に出る形に変わると、口が出るはずの役割(どの操作も管理者はできる)で「出ない」になって落ちる。
     // そのため、待たずに数えても隠し忘れを見逃さない(2026-12-01 までは1秒待っていた。PR #34 の AIレビュー3回目の Minor 1)
+    // この確かめは、管理者(と経理)の行も一緒に流した時だけ効く。--filter で営業だけ流すと、口が後から出る形に変わっても気付かない(PR #35 の AIレビュー7回目の Minor 1)
     private static async Task<bool> AppearsAsync(ILocator control) => await control.CountAsync() > 0;
 
     private static string PriceRow(E2EData data) => $"tbody tr:has-text('{data.HeadOffice}'):has-text('{data.Tea}')";
