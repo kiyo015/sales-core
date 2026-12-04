@@ -213,14 +213,16 @@ public class AccountTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     // --- 役割(業務ルール集「8.」の「役割」、2026-10-26) ---
 
     [Fact]
-    public async Task 役割を用意すると_営業と経理と管理者の3つができ_何度呼んでも増えない()
+    public async Task 役割を用意すると_営業と経理と購買と管理者の4つができ_何度呼んでも増えない()
     {
         var (account, _, identity) = await SetUpAsync();
 
         await account.EnsureRolesAsync();
         await account.EnsureRolesAsync();
 
-        Assert.Equal(new[] { "営業", "管理者", "経理" }, await identity.Roles.Select(r => r.Name!).OrderBy(n => n).ToListAsync());
+        // 購買は 2026-12-03 本人の決定で足した。並びは DB の照合順序に頼らず、文字コードの順にそろえる
+        var names = await identity.Roles.Select(r => r.Name!).ToListAsync();
+        Assert.Equal(new[] { "営業", "管理者", "経理", "購買" }, names.Order(StringComparer.Ordinal));
     }
 
     [Fact]

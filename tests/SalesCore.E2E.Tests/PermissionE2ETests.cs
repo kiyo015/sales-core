@@ -7,7 +7,7 @@ using static SalesCore.E2E.Tests.E2EScreens;
 namespace SalesCore.E2E.Tests;
 
 /// <summary>
-/// 画面での権限の実効性(Day46 の完了条件)。3つの役割それぞれでログインし、許された操作だけが画面に出て、
+/// 画面での権限の実効性(Day46 の完了条件)。役割それぞれで(購買は 2026-12-04 に足した)ログインし、許された操作だけが画面に出て、
 /// 許されない画面は URL を直接入れても開けないことを、本物のブラウザで確かめる。
 /// <para>
 /// 期待は業務ルール集「役割」の表から、ここに書き写す(画面と同じ <see cref="Permissions"/> から作ると、表の誤りを画面のテストが見逃す)。
@@ -30,12 +30,15 @@ public sealed class PermissionE2ETests(WebAppFixture app, ITestOutputHelper outp
         [Roles.Sales] = new(RegisterOrder: true, HandleOrder: true, CloseInvoice: false, RegisterMaster: false, ManageQuotation: true, RegisterReceipt: false, CloseMonth: false),
         [Roles.Accounting] = new(RegisterOrder: false, HandleOrder: false, CloseInvoice: true, RegisterMaster: false, ManageQuotation: false, RegisterReceipt: true, CloseMonth: true),
         [Roles.Admin] = new(RegisterOrder: true, HandleOrder: true, CloseInvoice: true, RegisterMaster: true, ManageQuotation: true, RegisterReceipt: true, CloseMonth: true),
+        // 購買は段階3までの操作を何もできず、参照だけ(2026-12-04 本人の決定)
+        [Roles.Purchasing] = new(RegisterOrder: false, HandleOrder: false, CloseInvoice: false, RegisterMaster: false, ManageQuotation: false, RegisterReceipt: false, CloseMonth: false),
     };
 
     [Theory]
     [InlineData(Roles.Sales)]
     [InlineData(Roles.Accounting)]
     [InlineData(Roles.Admin)]
+    [InlineData(Roles.Purchasing)]
     public async Task 役割ごとに_できる操作だけが画面に出て_できない画面はURLを直接入れても開けない(string role)
     {
         var expected = ByRole[role];

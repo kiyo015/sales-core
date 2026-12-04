@@ -2,24 +2,40 @@ using SalesCore.Application;
 
 namespace SalesCore.Integration.Tests;
 
-/// <summary>業務ルール集の「役割」の表を読む。行 → その操作ができる役割。ユースケースの入口(PermissionTests)と API の経路(ApiPermissionMatrixTests)の期待に使う。</summary>
+/// <summary>
+/// 業務ルール集の「役割」の表を読む。行 → その操作ができる役割。ユースケースの入口(PermissionTests)と API の経路(ApiPermissionMatrixTests)の期待に使う。
+/// 役割は表の見出しの列から読む(コードの <see cref="SalesCore.Application.Roles.All"/> からは作らない。役割を足し忘れたコードを、表との食い違いで止めるため)。
+/// </summary>
 internal static class RoleTable
 {
-    private const string Header = "| 操作 | 営業 | 経理 | 管理者 |";
+    private const string FirstColumn = "| 操作 |";
 
-    public static Dictionary<string, string[]> Read()
+    /// <summary>表の見出しの役割(左から順)。</summary>
+    public static string[] Roles() => Load().Roles;
+
+    public static Dictionary<string, string[]> Read() => Load().Rows;
+
+    private static (string[] Roles, Dictionary<string, string[]> Rows) Load()
     {
         var lines = File.ReadAllLines(FindBusinessRules());
-        var start = Array.FindIndex(lines, l => l.Trim() == Header);
-        Assert.True(start >= 0, $"業務ルール集に役割の表({Header})が無い");
-        var roles = new[] { Roles.Sales, Roles.Accounting, Roles.Admin };
+        var start = Array.FindIndex(lines, l => l.Trim().StartsWith(FirstColumn, StringComparison.Ordinal));
+        Assert.True(start >= 0, $"業務ルール集に役割の表(見出しが「{FirstColumn}」で始まる)が無い");
+        var roles = Cells(lines[start]).Skip(1).ToArray();
 
-        return lines.Skip(start + 2)
+        var rows = lines.Skip(start + 2)
             .TakeWhile(l => l.TrimStart().StartsWith('|'))
-            .Select(l => l.Trim().Trim('|').Split('|').Select(c => c.Trim()).ToArray())
+            .Select(Cells)
             .ToDictionary(
                 cells => cells[0],
-                cells => roles.Where((_, i) => cells[i + 1] == "○").ToArray());
+                cells =>
+                {
+                    Assert.True(cells.Length == roles.Length + 1, $"役割の表の「{cells[0]}」の列の数が見出しと違う");
+                    Assert.All(cells.Skip(1), c => Assert.Contains(c, new[] { "○", "―" }));
+                    return roles.Where((_, i) => cells[i + 1] == "○").ToArray();
+                });
+        return (roles, rows);
+
+        static string[] Cells(string line) => line.Trim().Trim('|').Split('|').Select(c => c.Trim()).ToArray();
     }
 
     private static string FindBusinessRules()

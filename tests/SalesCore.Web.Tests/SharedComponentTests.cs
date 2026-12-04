@@ -14,6 +14,7 @@ public class SharedComponentTests : BunitContext
     [Theory]
     [InlineData(Roles.Sales)]
     [InlineData(Roles.Accounting)]
+    [InlineData(Roles.Purchasing)]
     [InlineData(Roles.Admin)]
     public void 参照できる役割には_見積と受注と請求書と入金とマスタのメニューが出る(string role)
     {

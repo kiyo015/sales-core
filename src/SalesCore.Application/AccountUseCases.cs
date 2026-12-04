@@ -61,7 +61,7 @@ public sealed class AccountUseCases(
 
     public Task SignOutAsync() => signIn.SignOutAsync();
 
-    /// <summary>役割(営業・経理・管理者)を用意する。無いものだけ作る(起動のたびに呼んでよい)。</summary>
+    /// <summary>役割(営業・経理・購買・管理者)を用意する。無いものだけ作る(起動のたびに呼んでよい)。</summary>
     public async Task EnsureRolesAsync()
     {
         foreach (var name in Roles.All)

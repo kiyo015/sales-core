@@ -39,7 +39,8 @@ public sealed class ForbiddenException(string message) : Exception(message);
 /// </summary>
 public static class Permissions
 {
-    private static readonly string[] Everyone = [Roles.Sales, Roles.Accounting, Roles.Admin];
+    // 参照は全員(購買も。2026-12-04 本人の決定)
+    private static readonly string[] Everyone = [Roles.Sales, Roles.Accounting, Roles.Purchasing, Roles.Admin];
 
     // 業務ルール集の表と同じ内容。PermissionTests が表を読んで、ここと食い違えば落ちる
     private static readonly Dictionary<Operation, string[]> Allowed = new()

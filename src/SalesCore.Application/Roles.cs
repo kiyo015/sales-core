@@ -8,7 +8,9 @@ public static class Roles
 {
     public const string Sales = "営業";
     public const string Accounting = "経理";
+    public const string Purchasing = "購買"; // 2026-12-03 本人の決定(段階4。発注・入荷・検収・棚卸)
     public const string Admin = "管理者";
 
-    public static IReadOnlyList<string> All { get; } = [Sales, Accounting, Admin];
+    // 並びは業務ルール集の表の列と同じ(PermissionTests が見出しと比べる)
+    public static IReadOnlyList<string> All { get; } = [Sales, Accounting, Purchasing, Admin];
 }
