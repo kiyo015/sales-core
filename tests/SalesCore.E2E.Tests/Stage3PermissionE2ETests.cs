@@ -10,7 +10,7 @@ using static SalesCore.E2E.Tests.E2EScreens;
 namespace SalesCore.E2E.Tests;
 
 /// <summary>
-/// 段階3で足した操作の、画面での権限の実効性(Day61 の完了条件)。3つの役割それぞれでログインし、操作ごとに
+/// 段階3で足した操作の、画面での権限の実効性(Day61 の完了条件)。役割それぞれで(購買は 2026-12-04 に足した)ログインし、操作ごとに
 /// (1) 画面に操作の口(ボタン・入力の欄)が出たか(URL を直接開く) (2) 出ていれば押して、DB が変わったか を、役割の表と比べる。
 /// 口が出たかだけでは、隠し方と入口の検査の両方を誤った時に操作が通るかが分からない(2026-12-01 本人の決定)。
 /// <para>
@@ -32,6 +32,7 @@ public sealed class Stage3PermissionE2ETests(WebAppFixture app, ITestOutputHelpe
         [Roles.Sales] = new(ManageQuotation: true, HandleReceipt: false, CloseMonth: false, HandleCustomerPrice: false),
         [Roles.Accounting] = new(ManageQuotation: false, HandleReceipt: true, CloseMonth: true, HandleCustomerPrice: false),
         [Roles.Admin] = new(ManageQuotation: true, HandleReceipt: true, CloseMonth: true, HandleCustomerPrice: true),
+        [Roles.Purchasing] = new(ManageQuotation: false, HandleReceipt: false, CloseMonth: false, HandleCustomerPrice: false), // 2026-12-04
     };
 
     /// <summary>
@@ -44,6 +45,7 @@ public sealed class Stage3PermissionE2ETests(WebAppFixture app, ITestOutputHelpe
     [InlineData(Roles.Sales)]
     [InlineData(Roles.Accounting)]
     [InlineData(Roles.Admin)]
+    [InlineData(Roles.Purchasing)]
     public async Task 段階3の操作は_役割の表のとおりに画面に出て_押せば結果が変わり_できない役割では変わらない(string role)
     {
         var data = await E2EData.SeedAsync(app);

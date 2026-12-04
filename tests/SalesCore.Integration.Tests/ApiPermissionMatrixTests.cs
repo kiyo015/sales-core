@@ -5,7 +5,7 @@ using SalesCore.Application;
 namespace SalesCore.Integration.Tests;
 
 /// <summary>
-/// API の権限の実効性(2026-12-01 本人の決定)。API の全経路を、本物のログインのトークン(3つの役割・役割の無い利用者)と未ログインで呼び、
+/// API の権限の実効性(2026-12-01 本人の決定)。API の全経路を、本物のログインのトークン(表の見出しの役割それぞれ・役割の無い利用者)と未ログインで呼び、
 /// 業務ルール集の「役割」の表のとおりに 403・401・通る になることを確かめる。期待は表をそのまま読む(<see cref="RoleTable"/>)。
 /// 経路はプログラムから列挙するので、経路を足してここに書き忘れると落ちる。
 /// <para>
@@ -82,7 +82,8 @@ public sealed class ApiPermissionMatrixTests : ApiTest
     // 役割を問わない経路
     private static readonly string[] RoutesWithoutPermission = ["POST /account/login"];
 
-    private static readonly string[][] RolesOfUsers = [[Roles.Sales], [Roles.Accounting], [Roles.Admin], []];
+    // 役割は表の見出しから作る(PermissionTests と同じ)。最後は役割の無い利用者
+    private static readonly string[][] RolesOfUsers = [.. RoleTable.Roles().Select(role => new[] { role }), []];
 
     [Fact]
     public async Task 全経路と役割の組み合わせが_業務ルール集の表のとおりに許され_拒まれる()

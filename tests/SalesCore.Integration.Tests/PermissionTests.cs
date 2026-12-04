@@ -123,17 +123,32 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         "監査ログの参照",
         "返品", // 返品の API・画面はまだ無い
         "利用者の管理",
+        // 段階4の行(2026-12-04 に足した。作る日に UseCasesByRow へ移す)
+        "仕入先・仕入単価・在庫・棚卸・発注・入荷・仕入・仕入先の請求書・支払・買掛金の残高の参照",
+        "仕入先・仕入単価の登録・変更",
+        "棚卸",
+        "発注の登録・取消",
+        "入荷・検収",
+        "仕入先の請求書の登録・照合",
+        "支払の登録・取消",
     ];
 
+    // 役割は表の見出しから作る(コードに役割を足し忘れると、その役割の利用者で食い違う)
     private static readonly TestUser[] Users =
     [
-        TestUser.With(Roles.Sales),
-        TestUser.With(Roles.Accounting),
-        TestUser.With(Roles.Admin),
+        .. RoleTable.Roles().Select(role => TestUser.With(role)),
         TestUser.With(Roles.Sales, Roles.Accounting), // 1人に複数の役割(できる操作は合計)
+        TestUser.With(Roles.Sales, Roles.Purchasing), // 営業と購買を兼ねる(2026-12-04)
         TestUser.With(), // ログインしているが役割が無い
         TestUser.Anonymous,
     ];
+
+    // 表の見出しの役割と、コードの役割(起動の時に作る AspNetRoles)が同じ(2026-12-04。購買を足した日)
+    [Fact]
+    public void 表の見出しの役割は_コードの役割と同じ()
+    {
+        Assert.Equal(RoleTable.Roles(), Roles.All);
+    }
 
     [Fact]
     public async Task 役割と操作の全組み合わせが_業務ルール集の表のとおりに許され_拒まれる()

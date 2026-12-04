@@ -116,7 +116,7 @@ erDiagram
         varchar unit "単位(個・箱など)"
         bigint tax_category_id FK
         numeric standard_price "標準販売単価"
-        numeric standard_cost "標準原価。段階4"
+        numeric standard_cost "標準原価。段階4では作らない(2026-12-03)"
         boolean is_active
     }
     tax_categories {
@@ -441,8 +441,6 @@ erDiagram
     warehouses ||--o{ stocks : "商品ごとの在庫"
     products ||--o{ stock_movements : "入出庫"
     warehouses ||--o{ stock_movements : "入出庫"
-    sales_order_lines ||--o{ stock_allocations : "引当"
-    warehouses ||--o{ stock_allocations : "引当元"
     warehouses ||--o{ stocktakes : "棚卸"
     stocktakes ||--|{ stocktake_lines : "明細"
 
@@ -457,24 +455,18 @@ erDiagram
         bigint product_id FK
         bigint warehouse_id FK
         numeric on_hand_quantity "実在庫(履歴の集計)"
-        numeric allocated_quantity "引当済み"
+        numeric allocated_quantity "引当済み(確定していない出荷の指示の数)"
     }
     stock_movements {
         bigint id PK
         bigint product_id FK
         bigint warehouse_id FK
         numeric quantity "入庫は正、出庫は負"
-        varchar reason "入荷・出荷・棚卸調整・倉庫間移動"
+        varchar reason "入荷・出荷・棚卸調整"
         bigint shipment_line_id FK "出荷によるとき"
         bigint goods_receipt_line_id FK "入荷によるとき"
         bigint stocktake_line_id FK "棚卸調整によるとき"
         timestamp moved_at
-    }
-    stock_allocations {
-        bigint id PK
-        bigint sales_order_line_id FK
-        bigint warehouse_id FK
-        numeric quantity "受注に対して確保した数"
     }
     stocktakes {
         bigint id PK
@@ -573,7 +565,7 @@ erDiagram
     }
     roles {
         varchar id PK
-        varchar name UK "営業・経理・管理者"
+        varchar name UK "営業・経理・購買・管理者"
     }
     user_roles {
         varchar user_id FK
