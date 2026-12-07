@@ -17,7 +17,7 @@ public class SupplierPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
     private bool _servicesAdded;
 
     [Fact]
-    public async Task 管理者が支払条件を選んで仕入先を登録すると_一覧に出る()
+    public void 管理者が支払条件を選んで仕入先を登録すると_一覧に出る()
     {
         var page = Open<Suppliers>(Roles.Admin);
 
