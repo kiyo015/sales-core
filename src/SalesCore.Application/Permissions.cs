@@ -25,6 +25,8 @@ public enum Operation
     CancelReceipt,
     CloseMonth,
     ViewReceivableBalance,
+    ViewPurchasing,
+    ManageSupplier,
 }
 
 /// <summary>ログインしていない利用者の操作(API は 401)。</summary>
@@ -78,6 +80,10 @@ public static class Permissions
         [Operation.CancelReceipt] = [Roles.Accounting, Roles.Admin],
         // 月次締め(2026-11-13 本人の決定。締め請求と同じ)
         [Operation.CloseMonth] = [Roles.Accounting, Roles.Admin],
+        // 段階4の参照(仕入先・仕入単価から。在庫・発注などは作った日に同じ操作で確かめる。2026-12-04 本人の決定)
+        [Operation.ViewPurchasing] = Everyone,
+        // 仕入先・仕入単価の登録・変更(2026-12-03 本人の決定。得意先別単価と同じ管理者だけ)
+        [Operation.ManageSupplier] = [Roles.Admin],
     };
 
     // 表に無い操作は管理者だけ(書き忘れた時に、拒む側に倒す。業務ルール集「役割」)

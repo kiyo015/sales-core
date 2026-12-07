@@ -55,6 +55,8 @@ internal static class Configurations
         TaxRates(modelBuilder.Entity<TaxRatePeriod>());
         CustomerPrices(modelBuilder.Entity<CustomerPrice>());
         Warehouses(modelBuilder.Entity<Warehouse>());
+        Suppliers(modelBuilder.Entity<Supplier>());
+        SupplierPrices(modelBuilder.Entity<SupplierPrice>());
         Quotations(modelBuilder.Entity<Quotation>());
         QuotationLines(modelBuilder.Entity<QuotationLine>());
         SalesOrders(modelBuilder.Entity<SalesOrder>());
@@ -133,6 +135,29 @@ internal static class Configurations
         b.Property(w => w.Code).HasMaxLength(20);
         b.HasIndex(w => w.Code).IsUnique();
         b.Property(w => w.Name).HasMaxLength(100);
+    }
+
+    private static void Suppliers(EntityTypeBuilder<Supplier> b)
+    {
+        // 締め日と支払条件(2026-12-07 本人の決定。得意先の締め日・回収条件と同じ形)。当月払いは、支払日が締め日より後の時だけ
+        b.ToTable("suppliers", t => t.HasCheckConstraint("ck_suppliers_payment",
+            "closing_day IN (5, 10, 15, 20, 25, 31) AND payment_months BETWEEN 0 AND 3 AND payment_day IN (5, 10, 15, 20, 25, 31) " +
+            "AND (payment_months > 0 OR payment_day > closing_day)"));
+        b.Property(s => s.Code).HasMaxLength(20);
+        b.HasIndex(s => s.Code).IsUnique();
+        b.Property(s => s.Name).HasMaxLength(100);
+        // EF は int の 0(当月)を「値なし」と見なすので、既定値を付けずに値は常に送る(得意先の回収月と同じ。2026-11-25)
+        b.Property(s => s.PaymentMonths).ValueGeneratedNever();
+        b.Property(s => s.PaymentDay).ValueGeneratedNever();
+    }
+
+    private static void SupplierPrices(EntityTypeBuilder<SupplierPrice> b)
+    {
+        // 有効な行の期間の重なりは、マイグレーション AddSuppliers の排他制約 ex_supplier_prices_no_overlap で止める(得意先別単価と同じ)
+        b.ToTable("supplier_prices", t => t.HasCheckConstraint("ck_supplier_prices_valid_period", "valid_to IS NULL OR valid_to >= valid_from"));
+        b.HasOne(p => p.Supplier).WithMany().HasForeignKey("SupplierId").IsRequired();
+        b.HasOne(p => p.Product).WithMany().HasForeignKey("ProductId").IsRequired();
+        b.Property(p => p.UnitCost).HasPrecision(UnitPricePrecision, UnitPriceScale);
     }
 
     private static void Quotations(EntityTypeBuilder<Quotation> b)

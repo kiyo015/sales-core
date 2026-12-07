@@ -40,3 +40,21 @@ public sealed record CustomerPriceRegistration(CustomerPriceView Registered, Cus
 
 /// <summary>得意先別単価の登録。末日を省くと無期限。</summary>
 public sealed record RegisterCustomerPrice(string? CustomerCode, string? ProductCode, decimal UnitPrice, DateOnly ValidFrom, DateOnly? ValidTo);
+
+/// <summary>仕入先。支払条件は支払月(0=当月〜3=3か月後)と支払日(31 は月末)。</summary>
+public sealed record SupplierView(string Code, string Name, int ClosingDay, int PaymentMonths, int PaymentDay, bool IsActive);
+
+/// <summary>
+/// 仕入先の登録。締め日と支払条件の選択肢は得意先と同じ(2026-12-07 本人の決定)。省くと月末締め翌月末払い。
+/// 選択肢は <see cref="RegisterCustomer"/> の一覧を使う(同じ Domain の選択肢から作っている)。
+/// </summary>
+public sealed record RegisterSupplier(string? Code, string? Name, int ClosingDay, int PaymentMonths = 1, int PaymentDay = 31);
+
+/// <summary>仕入単価。無効にする時に Id で指す。</summary>
+public sealed record SupplierPriceView(long Id, string SupplierCode, string ProductCode, decimal UnitCost, DateOnly ValidFrom, DateOnly? ValidTo, bool IsActive);
+
+/// <summary>仕入単価の登録の結果。改定で閉じた前の単価と、特価の翌日から続けた単価(無ければ null)。</summary>
+public sealed record SupplierPriceRegistration(SupplierPriceView Registered, SupplierPriceView? Closed, SupplierPriceView? Continued);
+
+/// <summary>仕入単価の登録。末日を省くと無期限。</summary>
+public sealed record RegisterSupplierPrice(string? SupplierCode, string? ProductCode, decimal UnitCost, DateOnly ValidFrom, DateOnly? ValidTo);

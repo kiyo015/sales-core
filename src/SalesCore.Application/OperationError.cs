@@ -17,6 +17,7 @@ public sealed record OperationError(int Status, string Message)
         ["IX_customers_code"] = "得意先コード",
         ["IX_products_code"] = "商品コード",
         ["IX_warehouses_code"] = "倉庫コード",
+        ["IX_suppliers_code"] = "仕入先コード",
         ["IX_tax_categories_code"] = "税区分コード",
         ["IX_tax_rates_tax_category_id_valid_from"] = "同じ税区分・同じ開始日の税率",
         ["IX_invoices_billing_customer_id_closing_date"] = "同じ請求先・同じ締め日の請求書",
@@ -48,6 +49,9 @@ public sealed record OperationError(int Status, string Message)
         // 制約の名前で分ける(税率の ex_tax_rates_no_overlap に誤った理由を返さない。PR #24 の AIレビュー)
         DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation, ConstraintName: "ex_customer_prices_no_overlap" } } =>
             new(409, "ほかの人が先に登録した単価と期間が重なる。読み直してからやり直す。"),
+        // 仕入単価も同じ(排他制約 ex_supplier_prices_no_overlap。2026-12-07)
+        DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation, ConstraintName: "ex_supplier_prices_no_overlap" } } =>
+            new(409, "ほかの人が先に登録した仕入単価と期間が重なる。読み直してからやり直す。"),
         // 確かめた後、保存までの間に、ほかの人が月次締めした(トリガー reject_closed_month が制約の名前を付けて止める)
         DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.CheckViolation, ConstraintName: "ck_closed_month" } } =>
             new(409, "月次締めした月の日付になった。読み直してからやり直す。"),

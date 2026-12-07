@@ -6,14 +6,14 @@ namespace SalesCore.Domain;
 /// </summary>
 public sealed class Customer
 {
-    /// <summary>選べる締め日。31 は月末。</summary>
-    public static readonly IReadOnlySet<int> ClosingDays = new HashSet<int> { 5, 10, 15, 20, 25, 31 };
+    /// <summary>選べる締め日。31 は月末(仕入先と同じ。<see cref="PaymentTerms"/>)。</summary>
+    public static readonly IReadOnlySet<int> ClosingDays = PaymentTerms.Days;
 
     /// <summary>選べる回収日。締め日と同じ(31 は月末)。</summary>
-    public static readonly IReadOnlySet<int> CollectionDays = ClosingDays;
+    public static readonly IReadOnlySet<int> CollectionDays = PaymentTerms.Days;
 
     /// <summary>回収月の最大(3か月後)。0 は当月。</summary>
-    public const int MaxCollectionMonths = 3;
+    public const int MaxCollectionMonths = PaymentTerms.MaxMonths;
 
     private Customer()
     {
@@ -26,10 +26,6 @@ public sealed class Customer
     {
         Code = MasterInput.Code(code, "得意先コード", nameof(code));
         Name = MasterInput.Text(name, "得意先名", 100, nameof(name));
-        if (!ClosingDays.Contains(closingDay))
-        {
-            throw new InvalidInputException($"締め日は 5・10・15・20・25・31(月末)から選ぶ({closingDay})。", nameof(closingDay));
-        }
         // 請求書は請求先(請求先を持たない得意先)で締めるので、請求先は1段まで(本人の決定 2026-10-30)。
         // 請求先の BillingCustomer を読み込まずに渡すと、BillingTarget が止める(黙って通さない)。
         // 読み込み忘れはプログラムの誤りなので、入力の誤り(400)にせず InvalidOperationException(500)のままにする(PR #17 の AIレビュー)
@@ -38,20 +34,8 @@ public sealed class Customer
             throw new InvalidInputException(
                 $"{billingCustomer.Code} は請求先({upper.Code})を持つので、請求先にできない。{upper.Code} を指定する。", nameof(billingCustomer));
         }
-        if (collectionMonths is < 0 or > MaxCollectionMonths)
-        {
-            throw new InvalidInputException($"回収月は当月から{MaxCollectionMonths}か月後まで({collectionMonths})。", nameof(collectionMonths));
-        }
-        if (!CollectionDays.Contains(collectionDay))
-        {
-            throw new InvalidInputException($"回収日は 5・10・15・20・25・31(月末)から選ぶ({collectionDay})。", nameof(collectionDay));
-        }
-        // 当月の回収は、支払期限が締め日より後になる時だけ(業務ルール集「4. 請求」の「支払期限」)。
         // 支店の回収条件は使わない(請求先の条件を使う)が、後で請求先にしても困らないよう、同じ検査をかける
-        if (collectionMonths == 0 && collectionDay <= closingDay)
-        {
-            throw new InvalidInputException("当月の回収日は、締め日より後の日にする(支払期限が締め日以前になる)。", nameof(collectionDay));
-        }
+        PaymentTerms.Validate(closingDay, collectionMonths, collectionDay, "回収", nameof(collectionMonths), nameof(collectionDay));
         ClosingDay = closingDay;
         BillingCustomer = billingCustomer;
         CollectionMonths = collectionMonths;
@@ -91,11 +75,7 @@ public sealed class Customer
     /// <summary>
     /// 支払期限。締め日の月から回収月だけ後の月の回収日(その月に無い日は末日)。土日・祝日の調整はしない(2026-11-25 本人の決定)。
     /// </summary>
-    public DateOnly DueDateFor(DateOnly closingDate)
-    {
-        var month = closingDate.AddMonths(CollectionMonths);
-        return new(month.Year, month.Month, Math.Min(CollectionDay, DateTime.DaysInMonth(month.Year, month.Month)));
-    }
+    public DateOnly DueDateFor(DateOnly closingDate) => PaymentTerms.DueDate(closingDate, CollectionMonths, CollectionDay);
 
     /// <summary>その月の締め日。31 は月末(2月なら28日か29日)。</summary>
     public DateOnly ClosingDateIn(int year, int month) =>

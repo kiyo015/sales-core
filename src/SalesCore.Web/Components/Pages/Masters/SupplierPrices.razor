@@ -1,0 +1,153 @@
+@page "/masters/supplier-prices"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject MasterUseCases Masters
+@inject ICurrentUser CurrentUser
+@using System.ComponentModel.DataAnnotations
+
+@* 仕入単価の一覧と登録・無効化。一覧は全員、登録と無効化は管理者だけ(業務ルール集「役割」2026-12-03 本人の決定)。
+   期間の決まりは得意先別単価と同じ(2026-12-07 本人の決定)。改定は新しい単価の登録で行い、無期限の前の単価は新しい初日の前日で閉じる。
+   末日つき(特価など)を登録すると、前の単価を末日の翌日から続ける。閉じた・続けた単価は登録の後に知らせる。
+   無効は戻せないので、押した後にもう一度確かめる *@
+
+<PageTitle>仕入単価</PageTitle>
+
+<h1>仕入単価</h1>
+
+<ErrorMessage Error="Error" />
+@if (done is not null)
+{
+    <p role="status">@done</p>
+}
+
+@if (Permissions.Allows(CurrentUser, Operation.ManageSupplier))
+{
+    <EditForm Model="form" OnSubmit="RegisterAsync" FormName="register-supplier-price">
+        <DataAnnotationsValidator />
+        <fieldset>
+            <legend>仕入単価の登録</legend>
+            <label>
+                仕入先
+                <InputSelect id="price-supplier" @bind-Value="form.SupplierCode">
+                    <option value="">（選ぶ）</option>
+                    @foreach (var supplier in suppliers)
+                    {
+                        <option value="@supplier.Code">@supplier.Code @supplier.Name</option>
+                    }
+                </InputSelect>
+            </label>
+            <label>
+                商品
+                <InputSelect id="price-product" @bind-Value="form.ProductCode">
+                    <option value="">（選ぶ）</option>
+                    @foreach (var product in products)
+                    {
+                        <option value="@product.Code">@product.Code @product.Name</option>
+                    }
+                </InputSelect>
+            </label>
+            <label>仕入単価 <InputNumber id="unit-cost" @bind-Value="form.UnitCost" ParsingErrorMessage="仕入単価は数で入力してください。" /></label>
+            <ValidationMessage For="() => form.UnitCost" />
+            <label>初日 <InputDate id="valid-from" @bind-Value="form.ValidFrom" /></label>
+            <ValidationMessage For="() => form.ValidFrom" />
+            <label>末日（空なら無期限） <InputDate id="valid-to" @bind-Value="form.ValidTo" /></label>
+            <button type="submit">登録</button>
+        </fieldset>
+    </EditForm>
+}
+
+<table>
+    <thead>
+        <tr><th>仕入先</th><th>商品</th><th>仕入単価</th><th>初日</th><th>末日</th><th>状態</th><th></th></tr>
+    </thead>
+    <tbody>
+        @foreach (var price in prices)
+        {
+            <tr>
+                <td>@price.SupplierCode</td>
+                <td>@price.ProductCode</td>
+                <td>@price.UnitCost.ToString("#,0.##")</td>
+                <td>@price.ValidFrom.ToString("yyyy-MM-dd")</td>
+                <td>@(price.ValidTo?.ToString("yyyy-MM-dd") ?? "無期限")</td>
+                <td>@(price.IsActive ? "有効" : "無効")</td>
+                <td>
+                    @if (price.IsActive && Permissions.Allows(CurrentUser, Operation.ManageSupplier))
+                    {
+                        @if (confirming == price.Id)
+                        {
+                            <button type="button" class="confirm-invalidate" @onclick="() => InvalidateAsync(price)">無効にする（戻せません）</button>
+                            <button type="button" class="cancel-invalidate" @onclick="() => confirming = null">やめる</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="invalidate" @onclick="() => confirming = price.Id">無効にする</button>
+                        }
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private IReadOnlyList<SupplierPriceView> prices = [];
+    private IReadOnlyList<SupplierView> suppliers = [];
+    private IReadOnlyList<ProductView> products = [];
+    private Input form = new();
+    private string? done;
+    private long? confirming;
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        prices = await Masters.ListSupplierPricesAsync();
+        suppliers = (await Masters.ListSuppliersAsync()).Where(s => s.IsActive).ToList();
+        products = (await Masters.ListProductsAsync()).Where(p => p.IsActive).ToList();
+    });
+
+    private async Task RegisterAsync(EditContext context)
+    {
+        done = null;
+        if (!context.Validate()) return; // 仕入単価・初日が空か、仕入単価が数でない
+        await RunAsync(async () =>
+        {
+            var (price, closed, continued) = await Masters.RegisterSupplierPriceAsync(new RegisterSupplierPrice(
+                form.SupplierCode, form.ProductCode, form.UnitCost!.Value, form.ValidFrom!.Value, form.ValidTo));
+            form = new();
+            prices = await Masters.ListSupplierPricesAsync();
+            // 改定で閉じた前の単価と、特価の翌日から続けた単価を知らせる。
+            // 一覧の前後の差でなく登録の結果から作る(ほかの管理者の登録を拾わない。得意先別単価と同じ)
+            string?[] notices =
+            [
+                $"{price.SupplierCode} の {price.ProductCode} の仕入単価を登録しました。",
+                closed is null ? null : $"{closed.ValidFrom:yyyy-MM-dd} からの単価の末日を {closed.ValidTo:yyyy-MM-dd} にしました。",
+                continued is null ? null : $"{continued.ValidFrom:yyyy-MM-dd} から前の仕入単価 {continued.UnitCost:#,0.##} を続けます。",
+            ];
+            done = string.Join(" ", notices.OfType<string>());
+        });
+    }
+
+    private async Task InvalidateAsync(SupplierPriceView price)
+    {
+        done = null;
+        confirming = null;
+        await RunAsync(async () =>
+        {
+            await Masters.InvalidateSupplierPriceAsync(price.Id);
+            // 無効にした期間は仕入単価が無くなる(閉じた前の単価は開き直さない)。標準の原価は持たないので、発注では明細で単価を入れる
+            done = $"{price.SupplierCode} の {price.ProductCode} の {price.ValidFrom:yyyy-MM-dd} からの仕入単価を無効にしました。"
+                + $"{price.ValidFrom:yyyy-MM-dd}〜{price.ValidTo?.ToString("yyyy-MM-dd") ?? "無期限"} の発注は、明細で単価を入れます。";
+            prices = await Masters.ListSupplierPricesAsync();
+        });
+    }
+
+    private sealed class Input
+    {
+        public string? SupplierCode { get; set; }
+        public string? ProductCode { get; set; }
+        [Required(ErrorMessage = "仕入単価を入力してください。")]
+        public decimal? UnitCost { get; set; }
+        [Required(ErrorMessage = "初日を入力してください。")]
+        public DateOnly? ValidFrom { get; set; }
+        public DateOnly? ValidTo { get; set; }
+    }
+}
