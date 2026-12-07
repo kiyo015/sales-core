@@ -18,14 +18,14 @@ public sealed record E2EUser(string UserName, string Password);
 /// コードと利用者名はテストごとに変える(前のテストのデータと混ざらない)。
 /// </para>
 /// </summary>
-public sealed record E2EData(string HeadOffice, string Branch, string Bolt, string Tea, string Warehouse, E2EUser Sales, E2EUser Accounting, E2EUser Admin, E2EUser Purchasing)
+public sealed record E2EData(string HeadOffice, string Branch, string Bolt, string Tea, string Warehouse, E2EUser Sales, E2EUser Accounting, E2EUser Purchasing, E2EUser Admin)
 {
     public static async Task<E2EData> SeedAsync(WebAppFixture fixture)
     {
         await fixture.SetClockAsync(null); // 前のテストが動かした時計を、戻し忘れても引き継がない(どの順で動いても、本当の今日から始める)
         var run = DateTime.UtcNow.ToString("MMddHHmmssfff"); // 13文字。コードは20文字まで
         var data = new E2EData($"H{run}", $"B{run}", $"P{run}A", $"P{run}B", $"W{run}",
-            new E2EUser($"sales-{run}", NewPassword()), new E2EUser($"accounting-{run}", NewPassword()), new E2EUser($"admin-{run}", NewPassword()), new E2EUser($"purchasing-{run}", NewPassword()));
+            new E2EUser($"sales-{run}", NewPassword()), new E2EUser($"accounting-{run}", NewPassword()), new E2EUser($"purchasing-{run}", NewPassword()), new E2EUser($"admin-{run}", NewPassword()));
 
         await using (var db = fixture.CreateContext())
         {
@@ -48,8 +48,8 @@ public sealed record E2EData(string HeadOffice, string Branch, string Bolt, stri
         await account.EnsureRolesAsync();
         await account.EnsureUserAsync(data.Sales.UserName, "E2E 営業", data.Sales.Password, [Roles.Sales]);
         await account.EnsureUserAsync(data.Accounting.UserName, "E2E 経理", data.Accounting.Password, [Roles.Accounting]);
-        await account.EnsureUserAsync(data.Admin.UserName, "E2E 管理者", data.Admin.Password, [Roles.Admin]);
         await account.EnsureUserAsync(data.Purchasing.UserName, "E2E 購買", data.Purchasing.Password, [Roles.Purchasing]);
+        await account.EnsureUserAsync(data.Admin.UserName, "E2E 管理者", data.Admin.Password, [Roles.Admin]);
         return data;
     }
 
@@ -68,8 +68,8 @@ public sealed record E2EData(string HeadOffice, string Branch, string Bolt, stri
     {
         Roles.Sales => Sales,
         Roles.Accounting => Accounting,
-        Roles.Admin => Admin,
         Roles.Purchasing => Purchasing,
+        Roles.Admin => Admin,
         _ => throw new ArgumentOutOfRangeException(nameof(role), role, "役割が無い。"),
     };
 

@@ -31,8 +31,8 @@ public sealed class Stage3PermissionE2ETests(WebAppFixture app, ITestOutputHelpe
     {
         [Roles.Sales] = new(ManageQuotation: true, HandleReceipt: false, CloseMonth: false, HandleCustomerPrice: false),
         [Roles.Accounting] = new(ManageQuotation: false, HandleReceipt: true, CloseMonth: true, HandleCustomerPrice: false),
-        [Roles.Admin] = new(ManageQuotation: true, HandleReceipt: true, CloseMonth: true, HandleCustomerPrice: true),
         [Roles.Purchasing] = new(ManageQuotation: false, HandleReceipt: false, CloseMonth: false, HandleCustomerPrice: false), // 2026-12-04
+        [Roles.Admin] = new(ManageQuotation: true, HandleReceipt: true, CloseMonth: true, HandleCustomerPrice: true),
     };
 
     /// <summary>
@@ -44,8 +44,8 @@ public sealed class Stage3PermissionE2ETests(WebAppFixture app, ITestOutputHelpe
     [Theory]
     [InlineData(Roles.Sales)]
     [InlineData(Roles.Accounting)]
-    [InlineData(Roles.Admin)]
     [InlineData(Roles.Purchasing)]
+    [InlineData(Roles.Admin)]
     public async Task 段階3の操作は_役割の表のとおりに画面に出て_押せば結果が変わり_できない役割では変わらない(string role)
     {
         var data = await E2EData.SeedAsync(app);

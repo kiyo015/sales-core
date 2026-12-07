@@ -29,16 +29,16 @@ public sealed class PermissionE2ETests(WebAppFixture app, ITestOutputHelper outp
     {
         [Roles.Sales] = new(RegisterOrder: true, HandleOrder: true, CloseInvoice: false, RegisterMaster: false, ManageQuotation: true, RegisterReceipt: false, CloseMonth: false),
         [Roles.Accounting] = new(RegisterOrder: false, HandleOrder: false, CloseInvoice: true, RegisterMaster: false, ManageQuotation: false, RegisterReceipt: true, CloseMonth: true),
-        [Roles.Admin] = new(RegisterOrder: true, HandleOrder: true, CloseInvoice: true, RegisterMaster: true, ManageQuotation: true, RegisterReceipt: true, CloseMonth: true),
         // 購買は段階3までの操作を何もできず、参照だけ(2026-12-04 本人の決定)
         [Roles.Purchasing] = new(RegisterOrder: false, HandleOrder: false, CloseInvoice: false, RegisterMaster: false, ManageQuotation: false, RegisterReceipt: false, CloseMonth: false),
+        [Roles.Admin] = new(RegisterOrder: true, HandleOrder: true, CloseInvoice: true, RegisterMaster: true, ManageQuotation: true, RegisterReceipt: true, CloseMonth: true),
     };
 
     [Theory]
     [InlineData(Roles.Sales)]
     [InlineData(Roles.Accounting)]
-    [InlineData(Roles.Admin)]
     [InlineData(Roles.Purchasing)]
+    [InlineData(Roles.Admin)]
     public async Task 役割ごとに_できる操作だけが画面に出て_できない画面はURLを直接入れても開けない(string role)
     {
         var expected = ByRole[role];
