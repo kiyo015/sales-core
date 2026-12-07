@@ -1,0 +1,112 @@
+@page "/masters/suppliers"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject MasterUseCases Masters
+@inject ICurrentUser CurrentUser
+
+@* 仕入先の一覧と登録。一覧は全員、登録は管理者だけ(業務ルール集「役割」2026-12-03・12-04 本人の決定)。
+   締め日と支払条件は得意先と同じ形(2026-12-07 本人の決定)。登録の欄を隠すのは使い勝手のためで、守りは入口の検査 *@
+
+<PageTitle>仕入先</PageTitle>
+
+<h1>仕入先</h1>
+
+<ErrorMessage Error="Error" />
+@if (registered is not null)
+{
+    <p role="status">仕入先 @registered を登録しました。</p>
+}
+
+@if (Permissions.Allows(CurrentUser, Operation.ManageSupplier))
+{
+    <EditForm Model="form" OnSubmit="RegisterAsync" FormName="register-supplier">
+        <fieldset>
+            <legend>仕入先の登録</legend>
+            <label>仕入先コード <InputText id="supplier-code" @bind-Value="form.Code" maxlength="20" /></label>
+            <label>仕入先名 <InputText id="supplier-name" @bind-Value="form.Name" maxlength="100" /></label>
+            <label>
+                締め日
+                <InputSelect id="closing-day" @bind-Value="form.ClosingDay">
+                    @foreach (var day in RegisterCustomer.ClosingDays)
+                    {
+                        <option value="@day">@DayText(day)</option>
+                    }
+                </InputSelect>
+            </label>
+            <label>
+                支払月
+                <InputSelect id="payment-months" @bind-Value="form.PaymentMonths">
+                    @foreach (var months in RegisterCustomer.CollectionMonthOptions)
+                    {
+                        <option value="@months">@MonthText(months)</option>
+                    }
+                </InputSelect>
+            </label>
+            <label>
+                支払日
+                <InputSelect id="payment-day" @bind-Value="form.PaymentDay">
+                    @foreach (var day in RegisterCustomer.CollectionDays)
+                    {
+                        <option value="@day">@DayText(day)</option>
+                    }
+                </InputSelect>
+            </label>
+            <button type="submit">登録</button>
+        </fieldset>
+    </EditForm>
+}
+
+<table>
+    <thead>
+        <tr><th>コード</th><th>仕入先名</th><th>締め日</th><th>支払条件</th><th>状態</th></tr>
+    </thead>
+    <tbody>
+        @foreach (var supplier in suppliers)
+        {
+            <tr>
+                <td>@supplier.Code</td>
+                <td>@supplier.Name</td>
+                <td>@DayText(supplier.ClosingDay)</td>
+                <td>@TermsText(supplier.PaymentMonths, supplier.PaymentDay)</td>
+                <td>@(supplier.IsActive ? "有効" : "無効")</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private IReadOnlyList<SupplierView> suppliers = [];
+    private Input form = new();
+    private string? registered;
+
+    protected override Task OnInitializedAsync() => RunAsync(async () => suppliers = await Masters.ListSuppliersAsync());
+
+    private async Task RegisterAsync()
+    {
+        registered = null;
+        await RunAsync(async () =>
+        {
+            var supplier = await Masters.RegisterSupplierAsync(new RegisterSupplier(form.Code, form.Name, form.ClosingDay, form.PaymentMonths, form.PaymentDay));
+            registered = supplier.Code;
+            form = new();
+            suppliers = await Masters.ListSuppliersAsync();
+        });
+    }
+
+    private sealed class Input
+    {
+        public string? Code { get; set; }
+        public string? Name { get; set; }
+        public int ClosingDay { get; set; } = 31;
+        public int PaymentMonths { get; set; } = 1; // 翌月末
+        public int PaymentDay { get; set; } = 31;
+    }
+
+    private static string DayText(int day) => day == 31 ? "月末" : $"{day}日";
+
+    private static string MonthText(int months) => months switch { 0 => "当月", 1 => "翌月", 2 => "翌々月", _ => $"{months}か月後" };
+
+    // 翌月末・翌々月10日・3か月後の月末 の形(得意先の回収条件と同じ)
+    private static string TermsText(int months, int day) =>
+        (months switch { 0 => "当月", 1 => "翌月", 2 => "翌々月", _ => $"{months}か月後の" }) + (day == 31 ? (months > 2 ? "月末" : "末") : $"{day}日");
+}

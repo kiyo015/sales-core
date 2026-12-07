@@ -43,6 +43,6 @@ public class RenderModeTests
     [Fact]
     public void 調べ方の確認_マスタと見積と受注と入金と売掛金の画面が見つかる()
     {
-        Assert.Equal(["CustomerPrices", "Customers", "InvoiceDetail", "InvoiceList", "MonthlyClosingDetail", "MonthlyClosingList", "NewInvoice", "NewQuotation", "NewReceipt", "NewSalesOrder", "NewShipment", "Products", "QuotationDetail", "QuotationList", "ReceiptDetail", "ReceiptList", "ReceivableHistory", "SalesOrderDetail", "SalesOrders", "Warehouses"], OperationPages().Select(p => p.Name).Order());
+        Assert.Equal(["CustomerPrices", "Customers", "InvoiceDetail", "InvoiceList", "MonthlyClosingDetail", "MonthlyClosingList", "NewInvoice", "NewQuotation", "NewReceipt", "NewSalesOrder", "NewShipment", "Products", "QuotationDetail", "QuotationList", "ReceiptDetail", "ReceiptList", "ReceivableHistory", "SalesOrderDetail", "SalesOrders", "SupplierPrices", "Suppliers", "Warehouses"], OperationPages().Select(p => p.Name).Order());
     }
 }

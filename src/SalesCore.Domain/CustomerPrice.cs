@@ -7,7 +7,7 @@ namespace SalesCore.Domain;
 /// 前の単価を末日の翌日から続ける(2026-11-16 本人の決定)。誤りは無効にする(物理削除しない)。
 /// 決めた単価は受注明細に写すので、後で単価を改定・無効にしても、過去の受注は変わらない。
 /// </summary>
-public sealed class CustomerPrice
+public sealed class CustomerPrice : IPricePeriod
 {
     private CustomerPrice()
     {
@@ -53,26 +53,12 @@ public sealed class CustomerPrice
                 $"{customer.Code} は請求先({billing.Code})を持つ。受注は請求先の単価を使うので、{billing.Code} に登録する。", nameof(customer));
         }
         MasterInput.UnitPrice(unitPrice, "単価", nameof(unitPrice));
-        if (validTo < validFrom)
-        {
-            throw new InvalidInputException($"末日({validTo})は初日({validFrom})より前にできない。", nameof(validTo));
-        }
-
+        // 閉じる・続ける・重なりの決まりは仕入単価と共通(PricePeriods)
         var same = existing.Where(p => p.IsActive && p.Is(customer, product)).ToList();
-        var closing = same.SingleOrDefault(p => p.ValidTo is null && p.ValidFrom < validFrom);
-        // 閉じる単価がある時だけ前日を計算する(その時は初日が前の単価の初日より後なので、日付の最小値にならない。PR #24 の AIレビュー3回目)
-        DateOnly? dayBefore = closing is null ? null : validFrom.AddDays(-1);
-        // 閉じた後の期間で重なりを見る。拒む時は、前の単価を閉じる前に止める
-        if (same.FirstOrDefault(p => Overlaps(p.ValidFrom, p == closing ? dayBefore : p.ValidTo, validFrom, validTo)) is { } clash)
-        {
-            throw new BusinessRuleException(
-                $"{customer.Code} の {product.Code} の単価は、{clash.ValidFrom:yyyy-MM-dd}〜{clash.ValidTo?.ToString("yyyy-MM-dd") ?? "無期限"} の単価と期間が重なる。");
-        }
-        if (closing is not null) closing.ValidTo = dayBefore;
-        // 末日が日付の最大値なら、続ける日が無い(翌日を作れない。無期限のつもりで入れても 500 にしない。PR #24 の AIレビュー2回目)
-        var continued = closing is not null && validTo is { } end && end < DateOnly.MaxValue
-            ? new CustomerPrice(customer, product, closing.UnitPrice, end.AddDays(1), null)
-            : null;
+        var (closing, closeOn, continueFrom) = PricePeriods.Fit(same, validFrom, validTo, clash =>
+            new BusinessRuleException($"{customer.Code} の {product.Code} の単価は、{clash.PeriodText()} の単価と期間が重なる。"));
+        if (closing is not null) closing.ValidTo = closeOn;
+        var continued = continueFrom is { } from ? new CustomerPrice(customer, product, closing!.UnitPrice, from, null) : null;
         return (new CustomerPrice(customer, product, unitPrice, validFrom, validTo), continued);
     }
 
@@ -92,15 +78,10 @@ public sealed class CustomerPrice
         if (specified is { } price) return price;
         var billing = customer.BillingTarget;
         // 有効な単価は重ならない(登録と DB の排他制約が止める)ので、あっても1つ
-        return prices.SingleOrDefault(p => p.IsActive && p.Is(billing, product)
-                && p.ValidFrom <= orderedOn && (p.ValidTo is null || orderedOn <= p.ValidTo))?.UnitPrice
-            ?? product.StandardPrice;
+        return prices.SingleOrDefault(p => p.Is(billing, product) && p.Covers(orderedOn))?.UnitPrice ?? product.StandardPrice;
     }
 
     // 得意先と商品はコードで照らす(コードは一意)。参照の同一性に頼ると、別の DbContext や AsNoTracking で読んだ単価を
     // 黙って見落とし、標準単価に落ちる(PR #24 の AIレビュー)
     private bool Is(Customer customer, Product product) => Customer.Code == customer.Code && Product.Code == product.Code;
-
-    private static bool Overlaps(DateOnly from1, DateOnly? to1, DateOnly from2, DateOnly? to2) =>
-        (to1 is null || from2 <= to1) && (to2 is null || from1 <= to2);
 }

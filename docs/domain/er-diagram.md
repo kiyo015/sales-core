@@ -144,17 +144,19 @@ erDiagram
         bigint id PK
         varchar code UK "仕入先コード"
         varchar name
-        smallint closing_day "仕入先の締め日"
-        varchar payment_terms "支払条件"
+        smallint closing_day "仕入先の締め日(31は月末)"
+        int payment_months "支払月(0=当月〜3=3か月後。2026-12-07)"
+        int payment_day "支払日(31は月末)"
         boolean is_active
     }
     supplier_prices {
         bigint id PK
         bigint supplier_id FK
         bigint product_id FK
-        numeric unit_cost
-        date valid_from
-        date valid_to
+        numeric unit_cost "numeric(15,2)"
+        date valid_from "初日を含む"
+        date valid_to "末日を含む。NULLなら無期限"
+        boolean is_active "誤りは無効にする(物理削除しない)"
     }
 ```
 
