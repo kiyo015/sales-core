@@ -37,6 +37,12 @@ public sealed class SalesCoreDbContext(DbContextOptions<SalesCoreDbContext> opti
 
     public DbSet<SupplierPrice> SupplierPrices => Set<SupplierPrice>();
 
+    public DbSet<Stock> Stocks => Set<Stock>();
+
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
+
+    public DbSet<Stocktake> Stocktakes => Set<Stocktake>();
+
     public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
 
     public DbSet<Shipment> Shipments => Set<Shipment>();
@@ -119,19 +125,21 @@ public sealed class SalesCoreDbContext(DbContextOptions<SalesCoreDbContext> opti
     // 明細が変わったら、親(受注・見積)の版数も上げる。明細だけでは、親の行を変える操作との衝突に気付けないため。
     // 受注: 同じ受注の別々の明細を2人が同時に出荷すると、どちらも「ほかの行が残っている」と見て受注の状態を変えないことがある。
     // 見積: 作成中の明細を直すのと提出が同時だと、提出済の見積の明細が変わる(PR #25 の AIレビュー)
+    // 棚卸: 数え直し・明細を足すのと確定が同時だと、確定した棚卸の数えた数と調整が食い違う(2026-12-08)。足した明細でも上げる
     private void TouchAggregateRoots()
     {
         TouchRoots<SalesOrderLine, SalesOrder>("SalesOrderId");
         TouchRoots<QuotationLine, Quotation>("QuotationId");
+        TouchRoots<StocktakeLine, Stocktake>("StocktakeId", includeAdded: true);
     }
 
-    private void TouchRoots<TLine, TRoot>(string foreignKey) where TLine : class where TRoot : class
+    private void TouchRoots<TLine, TRoot>(string foreignKey, bool includeAdded = false) where TLine : class where TRoot : class
     {
         var changedIds = ChangeTracker.Entries<TLine>()
-            .Where(e => e.State == EntityState.Modified)
+            .Where(e => e.State == EntityState.Modified || (includeAdded && e.State == EntityState.Added))
             .Select(e => e.Property<long>(foreignKey).CurrentValue)
             .ToHashSet();
-        foreach (var root in ChangeTracker.Entries<TRoot>().Where(e => changedIds.Contains(e.Property<long>("Id").CurrentValue)))
+        foreach (var root in ChangeTracker.Entries<TRoot>().Where(e => e.State != EntityState.Added && changedIds.Contains(e.Property<long>("Id").CurrentValue)))
         {
             root.Property(Configurations.RowVersion).IsModified = true;
         }

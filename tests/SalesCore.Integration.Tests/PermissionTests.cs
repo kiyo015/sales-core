@@ -106,11 +106,13 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             ("MasterUseCases.RegisterCustomerPriceAsync", u => u.Masters.RegisterCustomerPriceAsync(new RegisterCustomerPrice("", "", 0m, Day, null))),
             ("MasterUseCases.InvalidateCustomerPriceAsync", u => u.Masters.InvalidateCustomerPriceAsync(NoSuchId)),
         ],
-        // 段階4。2026-12-07 に仕入先と仕入単価を作った。在庫・棚卸・発注・入荷・仕入・仕入先の請求書・支払・買掛金の残高の参照はまだ無い
+        // 段階4。2026-12-07 に仕入先と仕入単価、2026-12-08 に在庫と棚卸を作った。発注・入荷・仕入・仕入先の請求書・支払・買掛金の残高の参照はまだ無い
         ["仕入先・仕入単価・在庫・棚卸・発注・入荷・仕入・仕入先の請求書・支払・買掛金の残高の参照"] =
         [
             ("MasterUseCases.ListSuppliersAsync", u => u.Masters.ListSuppliersAsync()),
             ("MasterUseCases.ListSupplierPricesAsync", u => u.Masters.ListSupplierPricesAsync()),
+            ("InventoryUseCases.ListStocksAsync", u => u.Inventory.ListStocksAsync()),
+            ("InventoryUseCases.GetStocktakeAsync", u => u.Inventory.GetStocktakeAsync(NoSuchId)),
         ],
         // 検査を通れば、入力の誤り(空のコード)・無い id で止まる(何も登録しない)。仕入先の変更・無効化はまだ無い(ほかのマスタと同じ)
         ["仕入先・仕入単価の登録・変更"] =
@@ -118,6 +120,14 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             ("MasterUseCases.RegisterSupplierAsync", u => u.Masters.RegisterSupplierAsync(new RegisterSupplier("", "", 31))),
             ("MasterUseCases.RegisterSupplierPriceAsync", u => u.Masters.RegisterSupplierPriceAsync(new RegisterSupplierPrice("", "", 0m, Day, null))),
             ("MasterUseCases.InvalidateSupplierPriceAsync", u => u.Masters.InvalidateSupplierPriceAsync(NoSuchId)),
+        ],
+        // 2026-12-08 に作った(役割は 2026-12-04 本人の決定)。検査を通れば、入力の誤り(空の倉庫)・無い id で止まる(何も変えない)
+        ["棚卸"] =
+        [
+            ("InventoryUseCases.StartStocktakeAsync", u => u.Inventory.StartStocktakeAsync("")),
+            ("InventoryUseCases.CountAsync", u => u.Inventory.CountAsync(NoSuchId, new CountStocktakeLine("NO-SUCH", 1m))),
+            ("InventoryUseCases.ConfirmStocktakeAsync", u => u.Inventory.ConfirmStocktakeAsync(NoSuchId)),
+            ("InventoryUseCases.CancelStocktakeAsync", u => u.Inventory.CancelStocktakeAsync(NoSuchId)),
         ],
         // 2026-11-26 に作った(役割は 2026-11-13 本人の決定。締め請求と同じ)。検査を通れば、締められない年月(0年)で止まる。
         // 次に締める月は、締めの画面だけが使う問い合わせなので、締めと同じ行で確かめる(2026-11-27)
@@ -128,7 +138,7 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         ],
     };
 
-    private sealed record UseCaseSet(SalesOrderUseCases Orders, InvoiceUseCases Invoices, MasterUseCases Masters, QuotationUseCases Quotations, ReceiptUseCases Receipts, MonthlyClosingUseCases Months);
+    private sealed record UseCaseSet(SalesOrderUseCases Orders, InvoiceUseCases Invoices, MasterUseCases Masters, QuotationUseCases Quotations, ReceiptUseCases Receipts, MonthlyClosingUseCases Months, InventoryUseCases Inventory);
 
     // 表にあるが、まだユースケースが無い行(作った日に UseCasesByRow へ移す)
     private static readonly string[] RowsWithoutUseCases =
@@ -136,8 +146,7 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         "監査ログの参照",
         "返品", // 返品の API・画面はまだ無い
         "利用者の管理",
-        // 段階4の行(2026-12-04 に足した。作る日に UseCasesByRow へ移す。仕入先・仕入単価の2行は 2026-12-07 に移した)
-        "棚卸",
+        // 段階4の行(2026-12-04 に足した。作る日に UseCasesByRow へ移す。仕入先・仕入単価の2行は 2026-12-07、棚卸は 2026-12-08 に移した)
         "発注の登録・取消",
         "入荷・検収",
         "仕入先の請求書の登録・照合",
@@ -184,7 +193,8 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
                         new MasterUseCases(Sessions(user), user),
                         new QuotationUseCases(Sessions(user), user, TimeProvider.System, ApprovalThreshold.Default),
                         new ReceiptUseCases(Sessions(user), user, TimeProvider.System),
-                        new MonthlyClosingUseCases(Sessions(user), TimeProvider.System, user))));
+                        new MonthlyClosingUseCases(Sessions(user), TimeProvider.System, user),
+                        new InventoryUseCases(Sessions(user), TimeProvider.System, user))));
                     checkedCount++;
                     if (actual != expected) mismatches.Add($"{user} × {name}(「{row}」): 期待 {expected}、実際 {actual}");
                 }

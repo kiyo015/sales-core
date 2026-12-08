@@ -36,7 +36,7 @@ public class MigrationTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             {
                 "__EFMigrationsHistory", "audit_logs", "customer_prices", "customers", "invoice_tax_summaries", "invoices", "monthly_closings", "products", "quotation_lines", "quotations", "receipt_allocations", "receipts", "receivable_balances",
                 "sales_order_lines", "sales_orders",
-                "sales_record_lines", "sales_records", "shipment_lines", "shipments", "supplier_prices", "suppliers", "tax_categories", "tax_rates", "warehouses",
+                "sales_record_lines", "sales_records", "shipment_lines", "shipments", "stock_movements", "stocks", "stocktake_lines", "stocktakes", "supplier_prices", "suppliers", "tax_categories", "tax_rates", "warehouses",
             },
             tables);
     }

@@ -57,6 +57,10 @@ internal static class Configurations
         Warehouses(modelBuilder.Entity<Warehouse>());
         Suppliers(modelBuilder.Entity<Supplier>());
         SupplierPrices(modelBuilder.Entity<SupplierPrice>());
+        Stocks(modelBuilder.Entity<Stock>());
+        StockMovements(modelBuilder.Entity<StockMovement>());
+        Stocktakes(modelBuilder.Entity<Stocktake>());
+        StocktakeLines(modelBuilder.Entity<StocktakeLine>());
         Quotations(modelBuilder.Entity<Quotation>());
         QuotationLines(modelBuilder.Entity<QuotationLine>());
         SalesOrders(modelBuilder.Entity<SalesOrder>());
@@ -158,6 +162,46 @@ internal static class Configurations
         b.HasOne(p => p.Supplier).WithMany().HasForeignKey("SupplierId").IsRequired();
         b.HasOne(p => p.Product).WithMany().HasForeignKey("ProductId").IsRequired();
         b.Property(p => p.UnitCost).HasPrecision(UnitPricePrecision, UnitPriceScale);
+    }
+
+    // 在庫(2026-12-08)。数の正は入出庫の履歴で、stocks はその合計の写し。実在庫は負にしない(Domain と検査制約の二重)
+    private static void Stocks(EntityTypeBuilder<Stock> b)
+    {
+        b.ToTable("stocks", t => t.HasCheckConstraint("ck_stocks_on_hand", "on_hand_quantity >= 0"));
+        b.HasOne(s => s.Product).WithMany().HasForeignKey("ProductId").IsRequired();
+        b.HasOne(s => s.Warehouse).WithMany().HasForeignKey("WarehouseId").IsRequired();
+        b.HasIndex("ProductId", "WarehouseId").IsUnique(); // 商品 × 倉庫で1行
+        b.Property(s => s.OnHandQuantity).HasPrecision(QuantityPrecision, QuantityScale);
+    }
+
+    private static void StockMovements(EntityTypeBuilder<StockMovement> b)
+    {
+        b.ToTable("stock_movements", t => t.HasCheckConstraint("ck_stock_movements_quantity", "quantity <> 0"));
+        b.HasOne(m => m.Product).WithMany().HasForeignKey("ProductId").IsRequired();
+        b.HasOne(m => m.Warehouse).WithMany().HasForeignKey("WarehouseId").IsRequired();
+        b.HasOne(m => m.StocktakeLine).WithMany().HasForeignKey("StocktakeLineId"); // 棚卸の調整の時だけ
+        b.Property(m => m.Quantity).HasPrecision(QuantityPrecision, QuantityScale);
+        b.Property(m => m.Reason).HasConversion<string>().HasMaxLength(30);
+    }
+
+    // 実施中の棚卸は倉庫ごとに1つ(2026-12-08 本人の決定。同時に2人が始めた時は、この部分一意インデックスが後の方を止める)
+    private static void Stocktakes(EntityTypeBuilder<Stocktake> b)
+    {
+        b.ToTable("stocktakes");
+        b.HasOne(s => s.Warehouse).WithMany().HasForeignKey("WarehouseId").IsRequired();
+        b.HasIndex("WarehouseId").IsUnique().HasFilter("status = 'InProgress'");
+        b.Property(s => s.Status).HasConversion<string>().HasMaxLength(20);
+        b.HasMany(s => s.Lines).WithOne().HasForeignKey("StocktakeId").IsRequired();
+    }
+
+    private static void StocktakeLines(EntityTypeBuilder<StocktakeLine> b)
+    {
+        b.ToTable("stocktake_lines", t => t.HasCheckConstraint("ck_stocktake_lines_quantity",
+            "book_quantity >= 0 AND (counted_quantity IS NULL OR counted_quantity >= 0)"));
+        b.HasOne(l => l.Product).WithMany().HasForeignKey("ProductId").IsRequired();
+        b.HasIndex("StocktakeId", "ProductId").IsUnique(); // 1回の棚卸に同じ商品は1行(Domain でも止めている)
+        b.Property(l => l.BookQuantity).HasPrecision(QuantityPrecision, QuantityScale);
+        b.Property(l => l.CountedQuantity).HasPrecision(QuantityPrecision, QuantityScale);
     }
 
     private static void Quotations(EntityTypeBuilder<Quotation> b)

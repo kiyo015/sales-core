@@ -18,6 +18,9 @@ public sealed record OperationError(int Status, string Message)
         ["IX_products_code"] = "商品コード",
         ["IX_warehouses_code"] = "倉庫コード",
         ["IX_suppliers_code"] = "仕入先コード",
+        ["IX_stocks_product_id_warehouse_id"] = "同じ商品・同じ倉庫の在庫",
+        ["IX_stocktakes_warehouse_id"] = "同じ倉庫の実施中の棚卸", // 同時に2人が始めた時(2026-12-08)
+        ["IX_stocktake_lines_stocktake_id_product_id"] = "1回の棚卸の同じ商品",
         ["IX_tax_categories_code"] = "税区分コード",
         ["IX_tax_rates_tax_category_id_valid_from"] = "同じ税区分・同じ開始日の税率",
         ["IX_invoices_billing_customer_id_closing_date"] = "同じ請求先・同じ締め日の請求書",
