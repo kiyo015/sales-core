@@ -144,7 +144,7 @@ erDiagram
         bigint id PK
         varchar code UK "仕入先コード"
         varchar name
-        smallint closing_day "仕入先の締め日(31は月末)"
+        integer closing_day "仕入先の締め日(31は月末)"
         int payment_months "支払月(0=当月〜3=3か月後。2026-12-07)"
         int payment_day "支払日(31は月末)"
         boolean is_active

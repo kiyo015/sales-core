@@ -118,6 +118,22 @@ public class SupplierTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         Assert.Contains(expected, error.Message);
     }
 
+    // 無効化の操作はまだ無い(ほかのマスタと同じ)ので、DB で無効にする。作った日に、ここで拒むことが効いている(PR #38 の AIレビュー)
+    [Theory]
+    [InlineData("UPDATE suppliers SET is_active = false WHERE code = 'S001'", "仕入先コード S001")]
+    [InlineData("UPDATE products SET is_active = false WHERE code = 'P001'", "商品コード P001")]
+    public async Task 無効な仕入先と商品には_仕入単価を登録できない(string invalidate, string expected)
+    {
+        await SeedAsync();
+        await Db.Database.ExecuteSqlRawAsync(invalidate);
+
+        var error = await Assert.ThrowsAsync<InvalidInputException>(
+            () => Masters().RegisterSupplierPriceAsync(new RegisterSupplierPrice("S001", "P001", 70m, D(4, 1), null)));
+
+        Assert.Equal(400, OperationError.From(error)!.Status);
+        Assert.Contains(expected, error.Message);
+    }
+
     [Fact]
     public async Task 期間を決めた単価と重なる登録は_409の理由で拒む()
     {

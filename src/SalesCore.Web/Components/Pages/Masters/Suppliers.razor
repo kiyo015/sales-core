@@ -108,5 +108,5 @@
 
     // 翌月末・翌々月10日・3か月後の月末 の形(得意先の回収条件と同じ)
     private static string TermsText(int months, int day) =>
-        (months switch { 0 => "当月", 1 => "翌月", 2 => "翌々月", _ => $"{months}か月後の" }) + (day == 31 ? (months > 2 ? "月末" : "末") : $"{day}日");
+        MonthText(months) + (months > 2 ? "の" : "") + (day == 31 ? (months > 2 ? "月末" : "末") : $"{day}日");
 }

@@ -106,8 +106,6 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             ("MasterUseCases.RegisterCustomerPriceAsync", u => u.Masters.RegisterCustomerPriceAsync(new RegisterCustomerPrice("", "", 0m, Day, null))),
             ("MasterUseCases.InvalidateCustomerPriceAsync", u => u.Masters.InvalidateCustomerPriceAsync(NoSuchId)),
         ],
-        // 2026-11-26 に作った(役割は 2026-11-13 本人の決定。締め請求と同じ)。検査を通れば、締められない年月(0年)で止まる。
-        // 次に締める月は、締めの画面だけが使う問い合わせなので、締めと同じ行で確かめる(2026-11-27)
         // 段階4。2026-12-07 に仕入先と仕入単価を作った。在庫・棚卸・発注・入荷・仕入・仕入先の請求書・支払・買掛金の残高の参照はまだ無い
         ["仕入先・仕入単価・在庫・棚卸・発注・入荷・仕入・仕入先の請求書・支払・買掛金の残高の参照"] =
         [
@@ -121,6 +119,8 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             ("MasterUseCases.RegisterSupplierPriceAsync", u => u.Masters.RegisterSupplierPriceAsync(new RegisterSupplierPrice("", "", 0m, Day, null))),
             ("MasterUseCases.InvalidateSupplierPriceAsync", u => u.Masters.InvalidateSupplierPriceAsync(NoSuchId)),
         ],
+        // 2026-11-26 に作った(役割は 2026-11-13 本人の決定。締め請求と同じ)。検査を通れば、締められない年月(0年)で止まる。
+        // 次に締める月は、締めの画面だけが使う問い合わせなので、締めと同じ行で確かめる(2026-11-27)
         ["月次締め"] =
         [
             ("MonthlyClosingUseCases.CloseAsync", u => u.Months.CloseAsync(0, 1)),

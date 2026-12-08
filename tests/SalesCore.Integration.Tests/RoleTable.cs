@@ -10,7 +10,7 @@ internal static class RoleTable
 {
     private const string FirstColumn = "| 操作 |";
 
-    // 表は「### 役割」の見出しより後で探す(ほかの節に「| 操作 |」で始まる表を置いても、黙って読まない。PR #37 の AIレビュー)
+    // 表は「### 役割」の節の中(次の見出しまで)で探す(ほかの節に「| 操作 |」で始まる表を置いても、黙って読まない。PR #37・#38 の AIレビュー)
     private const string Section = "### 役割";
 
     /// <summary>表の見出しの役割(左から順)。</summary>
@@ -23,7 +23,9 @@ internal static class RoleTable
         var lines = File.ReadAllLines(FindBusinessRules());
         var section = Array.FindIndex(lines, l => l.StartsWith(Section, StringComparison.Ordinal));
         Assert.True(section >= 0, $"業務ルール集に「{Section}」の節が無い");
-        var start = Array.FindIndex(lines, section, l => l.Trim().StartsWith(FirstColumn, StringComparison.Ordinal));
+        var next = Array.FindIndex(lines, section + 1, l => l.StartsWith('#'));
+        var end = next < 0 ? lines.Length : next;
+        var start = Array.FindIndex(lines, section, end - section, l => l.Trim().StartsWith(FirstColumn, StringComparison.Ordinal));
         Assert.True(start >= 0, $"業務ルール集の「{Section}」に役割の表(見出しが「{FirstColumn}」で始まる)が無い");
         var roles = Cells(lines[start]).Skip(1).ToArray();
 
