@@ -144,7 +144,7 @@ erDiagram
         bigint id PK
         varchar code UK "仕入先コード"
         varchar name
-        smallint closing_day "仕入先の締め日(31は月末)"
+        integer closing_day "仕入先の締め日(31は月末)"
         int payment_months "支払月(0=当月〜3=3か月後。2026-12-07)"
         int payment_day "支払日(31は月末)"
         boolean is_active
@@ -445,6 +445,8 @@ erDiagram
     warehouses ||--o{ stock_movements : "入出庫"
     warehouses ||--o{ stocktakes : "棚卸"
     stocktakes ||--|{ stocktake_lines : "明細"
+    products ||--o{ stocktake_lines : "数える商品"
+    stocktake_lines |o--o| stock_movements : "差の調整"
 
     warehouses {
         bigint id PK
@@ -456,32 +458,32 @@ erDiagram
         bigint id PK
         bigint product_id FK
         bigint warehouse_id FK
-        numeric on_hand_quantity "実在庫(履歴の集計)"
-        numeric allocated_quantity "引当済み(確定していない出荷の指示の数)"
+        numeric on_hand_quantity "実在庫(履歴の集計)。0以上(検査制約)"
+        numeric allocated_quantity "引当済み(確定していない出荷の指示の数)。Day67 に足す"
     }
     stock_movements {
         bigint id PK
         bigint product_id FK
         bigint warehouse_id FK
-        numeric quantity "入庫は正、出庫は負"
-        varchar reason "入荷・出荷・棚卸調整"
-        bigint shipment_line_id FK "出荷によるとき"
-        bigint goods_receipt_line_id FK "入荷によるとき"
+        numeric quantity "入庫は正、出庫は負。0にしない(検査制約)"
+        varchar reason "入荷・出荷・棚卸調整(2026-12-08 は棚卸調整だけ)"
+        bigint shipment_line_id FK "出荷によるとき(Day67 に足す)"
+        bigint goods_receipt_line_id FK "入荷によるとき(Day70 に足す)"
         bigint stocktake_line_id FK "棚卸調整によるとき"
-        timestamp moved_at
+        date moved_on "入出庫の日(棚卸調整は棚卸日)"
     }
     stocktakes {
         bigint id PK
         bigint warehouse_id FK
-        date counted_on
-        varchar status "実施中・確定"
+        date counted_on "棚卸日(開始した日)"
+        varchar status "実施中・確定・中止。実施中は倉庫ごとに1つ(部分一意インデックス)"
     }
     stocktake_lines {
         bigint id PK
         bigint stocktake_id FK
         bigint product_id FK
-        numeric book_quantity "帳簿上の数"
-        numeric counted_quantity "実際に数えた数"
+        numeric book_quantity "帳簿上の数(開始の時の実在庫。帳簿に無い商品は0)"
+        numeric counted_quantity "実際に数えた数(数えるまで NULL)"
     }
 ```
 
