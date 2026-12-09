@@ -13,6 +13,7 @@ public sealed record E2EUser(string UserName, string Password);
 /// <summary>
 /// 端から端までのテストで使うマスタと利用者。段階1の API のテスト(InvoiceApiTests)と同じ形:
 /// 本社(月末締め)・支店(請求先は本社)、ボルト(105円・10%)とお茶(33.33円・8%)、倉庫1件。
+/// 倉庫にはボルトとお茶を 100 ずつ入れる(出荷の指示は在庫を引き当てる。2026-12-09)。棚卸日は 2000-01-01 で、どの出荷日もこの後になる。
 /// <para>
 /// 端から端まで用のDBは実行の始めに作り直すが(<see cref="WebAppFixture"/>)、1回の実行の中ではテストが書いたデータが残るので、
 /// コードと利用者名はテストごとに変える(前のテストのデータと混ざらない)。
@@ -33,11 +34,16 @@ public sealed record E2EData(string HeadOffice, string Branch, string Bolt, stri
             var standard = await db.TaxCategories.SingleAsync(t => t.Code == "STD");
             var reduced = await db.TaxCategories.SingleAsync(t => t.Code == "RED");
             var headOffice = new Customer(data.HeadOffice, "E2E 本社", 31);
-            db.AddRange(
-                new Customer(data.Branch, "E2E 大阪支店", 31, billingCustomer: headOffice),
-                new Product(data.Bolt, "E2E ボルト", "箱", standard, 105m),
-                new Product(data.Tea, "E2E お茶", "本", reduced, 33.33m),
-                new Warehouse(data.Warehouse, "E2E 倉庫"));
+            var bolt = new Product(data.Bolt, "E2E ボルト", "箱", standard, 105m);
+            var tea = new Product(data.Tea, "E2E お茶", "本", reduced, 33.33m);
+            var warehouse = new Warehouse(data.Warehouse, "E2E 倉庫");
+            var stocktake = Stocktake.Start(warehouse, new DateOnly(2000, 1, 1), [], inProgress: null);
+            stocktake.Count(bolt, 100m);
+            stocktake.Count(tea, 100m);
+            var stocked = stocktake.Confirm([]);
+            db.AddRange(new Customer(data.Branch, "E2E 大阪支店", 31, billingCustomer: headOffice), bolt, tea, warehouse, stocktake);
+            db.AddRange(stocked.Created);
+            db.AddRange(stocked.Movements);
             await db.SaveChangesAsync();
         }
 

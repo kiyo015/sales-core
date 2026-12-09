@@ -126,17 +126,19 @@ public sealed class SalesCoreDbContext(DbContextOptions<SalesCoreDbContext> opti
     // 受注: 同じ受注の別々の明細を2人が同時に出荷すると、どちらも「ほかの行が残っている」と見て受注の状態を変えないことがある。
     // 見積: 作成中の明細を直すのと提出が同時だと、提出済の見積の明細が変わる(PR #25 の AIレビュー)
     // 棚卸: 数え直し・明細を足すのと確定が同時だと、確定した棚卸の数えた数と調整が食い違う(2026-12-08)。足した明細でも上げる
+    // 出荷の指示: 受注を変えないが、同時に受注を取り消されると、取り消した受注に引当が残る(2026-12-09)。足した出荷だけで上げる
     private void TouchAggregateRoots()
     {
         TouchRoots<SalesOrderLine, SalesOrder>("SalesOrderId");
         TouchRoots<QuotationLine, Quotation>("QuotationId");
         TouchRoots<StocktakeLine, Stocktake>("StocktakeId", includeAdded: true);
+        TouchRoots<Shipment, SalesOrder>("SalesOrderId", includeAdded: true, includeModified: false);
     }
 
-    private void TouchRoots<TLine, TRoot>(string foreignKey, bool includeAdded = false) where TLine : class where TRoot : class
+    private void TouchRoots<TLine, TRoot>(string foreignKey, bool includeAdded = false, bool includeModified = true) where TLine : class where TRoot : class
     {
         var changedIds = ChangeTracker.Entries<TLine>()
-            .Where(e => e.State == EntityState.Modified || (includeAdded && e.State == EntityState.Added))
+            .Where(e => (includeModified && e.State == EntityState.Modified) || (includeAdded && e.State == EntityState.Added))
             .Select(e => e.Property<long>(foreignKey).CurrentValue)
             .ToHashSet();
         foreach (var root in ChangeTracker.Entries<TRoot>().Where(e => e.State != EntityState.Added && changedIds.Contains(e.Property<long>("Id").CurrentValue)))

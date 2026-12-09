@@ -23,8 +23,9 @@ internal sealed class TestScenario(SalesCoreDbContext db, string numberPrefix = 
     /// <summary>
     /// 標準税率(10%)と軽減税率(8%)の商品を1つずつ、本社・支店(請求先は本社)・別の得意先、倉庫1件。
     /// 単価は、明細ごとに丸めると税額がずれる 105円と、累計差分で端数が出る 33.33円。
+    /// 倉庫には2つの商品を 1000 ずつ入れる(出荷の指示は在庫を引き当てる。2026-12-09)。在庫のテストは <paramref name="withStock"/> を false にする。
     /// </summary>
-    public async Task<MasterData> SeedMastersAsync()
+    public async Task<MasterData> SeedMastersAsync(bool withStock = true)
     {
         // 税区分と税率(標準10%・軽減8%、2019-10-01 から)はマイグレーションで入っている(本人の決定 2026-11-02)
         var standard = await db.TaxCategories.SingleAsync(t => t.Code == "STD");
@@ -42,7 +43,22 @@ internal sealed class TestScenario(SalesCoreDbContext db, string numberPrefix = 
         db.AddRange(
             masters.StandardProduct, masters.ReducedProduct, masters.Branch, masters.OtherCustomer, masters.Warehouse);
         await db.SaveChangesAsync();
+        if (withStock) await AddStockAsync(masters.Warehouse, (masters.StandardProduct, 1000m), (masters.ReducedProduct, 1000m));
         return masters;
+    }
+
+    /// <summary>
+    /// 在庫の無い商品に、棚卸で最初の在庫を入れる。棚卸日は 2000-01-01(出荷日は最後の棚卸日より後に限るので、どのテストの日付もこの後になる)。
+    /// </summary>
+    public async Task AddStockAsync(Warehouse warehouse, params (Product Product, decimal Quantity)[] stocks)
+    {
+        var stocktake = Stocktake.Start(warehouse, new DateOnly(2000, 1, 1), [], inProgress: null);
+        foreach (var (product, quantity) in stocks) stocktake.Count(product, quantity);
+        var result = stocktake.Confirm([]);
+        db.Add(stocktake);
+        db.AddRange(result.Created);
+        db.AddRange(result.Movements);
+        await db.SaveChangesAsync();
     }
 
     /// <summary>受注を登録する。明細の単価と税率は商品から写す(受注時点の値)。</summary>

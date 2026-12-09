@@ -150,9 +150,31 @@ public sealed class SalesOrderUseCases(IDbContextFactory<SalesCoreDbContext> ses
         order.Approve();
     });
 
-    public Task<SalesOrderView> CancelAsync(long id) => ChangeOrderAsync(id, Operation.CancelSalesOrder, order => order.Cancel());
+    /// <summary>
+    /// 受注を取り消す。指示のままの出荷があれば取り消せない(2026-12-09 本人の決定。先に出荷の指示を取り消し、引当はそこで戻る)。
+    /// 同時に出荷を指示されても、指示が受注の版数を上げるので、後の方が 409 になる。
+    /// </summary>
+    public async Task<SalesOrderView> CancelAsync(long id)
+    {
+        Permissions.Require(user, Operation.CancelSalesOrder);
+        await using var db = await sessions.CreateDbContextAsync();
+        var order = await LoadOrderAsync(db, id);
+        var instructed = await db.Shipments
+            .Where(s => EF.Property<long>(s, "SalesOrderId") == id && s.Status == ShipmentStatus.Instructed)
+            .OrderBy(s => s.Id).Select(s => EF.Property<string>(s, "Number")).ToListAsync();
+        if (instructed.Count > 0)
+        {
+            throw new BusinessRuleException($"指示のままの出荷がある受注は取り消せない({string.Join("、", instructed)})。先に出荷の指示を取り消す。");
+        }
+        order.Cancel();
+        await db.SaveChangesAsync();
+        return await ReadOrderAsync(db, id);
+    }
 
-    /// <summary>出荷を指示する。受注の状態と出荷済み数量は、確定するまで変わらない。</summary>
+    /// <summary>
+    /// 出荷を指示し、その倉庫の在庫を引き当てる(2026-12-03 本人の決定)。使える数が足りなければ、足りない商品をすべて並べて止める。
+    /// 受注の状態と出荷済み数量は、確定するまで変わらない。同時の指示は在庫の版数、同時の受注の取消は受注の版数で後の方が 409。
+    /// </summary>
     public async Task<ShipmentView> InstructShipmentAsync(long orderId, InstructShipment request)
     {
         Permissions.Require(user, Operation.InstructShipment);
@@ -167,8 +189,10 @@ public sealed class SalesOrderUseCases(IDbContextFactory<SalesCoreDbContext> ses
             l.Quantity));
 
         var shipment = order.InstructShipment(lines);
+        var products = await ProductsOfAsync(db, shipment);
+        StockAllocation.Allocate(warehouse, products, await StocksAsync(db, warehouse, products));
         db.Add(shipment);
-        db.Entry(shipment).Property("WarehouseId").CurrentValue = warehouse.Id;
+        db.Entry(shipment).Property("WarehouseId").CurrentValue = warehouse.Id; // 受注の版数は DbContext が上げる(同時の受注の取消を止める)
         await db.SaveChangesAsync();
         return await ReadShipmentAsync(db, shipment.Id);
     }
@@ -218,7 +242,10 @@ public sealed class SalesOrderUseCases(IDbContextFactory<SalesCoreDbContext> ses
             shipment.Lines.OrderBy(l => l.Id).Select(l => new ShipmentLineView(l.OrderLine.Id, l.Quantity)).ToList(), record);
     }
 
-    /// <summary>出荷を確定し、売上を計上する。売上の請求先は、確定した時点の得意先の請求先を写す(Domain が決める)。</summary>
+    /// <summary>
+    /// 出荷を確定し、売上を計上する。売上の請求先は、確定した時点の得意先の請求先を写す(Domain が決める)。
+    /// 引当を外して出荷日の出庫を作る。実施中の棚卸がある倉庫と、最後に確定した棚卸日以前の出荷日では確定できない。
+    /// </summary>
     public async Task<ShipmentView> ConfirmShipmentAsync(long id, ConfirmShipment request)
     {
         Permissions.Require(user, Operation.ConfirmShipment);
@@ -231,7 +258,16 @@ public sealed class SalesOrderUseCases(IDbContextFactory<SalesCoreDbContext> ses
         var today = clock.Today();
         if (request.ShippedOn > today) throw new InvalidInputException($"出荷日 {request.ShippedOn:yyyy-MM-dd} は、今日({today:yyyy-MM-dd})より先にできない。");
 
+        var warehouse = await WarehouseOfAsync(db, shipment);
+        var stocktakes = await db.Stocktakes.Include(s => s.Warehouse)
+            .Where(s => s.Warehouse.Id == warehouse.Id && s.Status != StocktakeStatus.Cancelled)
+            .OrderByDescending(s => s.Status == StocktakeStatus.InProgress).ThenByDescending(s => s.CountedOn)
+            .Take(2).ToListAsync(); // 実施中(倉庫ごとに1つ)と、最後に確定した棚卸
+        Stocktake.EnsureCanMove(warehouse, stocktakes, request.ShippedOn, "出荷日");
+
         var record = shipment.Confirm(request.ShippedOn);
+        var products = await ProductsOfAsync(db, shipment);
+        db.AddRange(StockAllocation.Ship(warehouse, products, await StocksAsync(db, warehouse, products), request.ShippedOn));
         db.Add(record);
         await db.SaveChangesAsync();
         return await ReadShipmentAsync(db, id);
@@ -241,9 +277,12 @@ public sealed class SalesOrderUseCases(IDbContextFactory<SalesCoreDbContext> ses
     {
         Permissions.Require(user, Operation.CancelShipment);
         await using var db = await sessions.CreateDbContextAsync();
-        var shipment = await db.Shipments.SingleOrDefaultAsync(s => s.Id == id)
+        var shipment = await db.Shipments.Include(s => s.Lines).ThenInclude(l => l.OrderLine).SingleOrDefaultAsync(s => s.Id == id)
             ?? throw new NotFoundException($"出荷 {id} が無い。");
         shipment.Cancel();
+        var warehouse = await WarehouseOfAsync(db, shipment);
+        var products = await ProductsOfAsync(db, shipment);
+        StockAllocation.Release(warehouse, products, await StocksAsync(db, warehouse, products)); // 指示した時に引き当てた数を戻す
         await db.SaveChangesAsync();
         return await ReadShipmentAsync(db, id);
     }
@@ -255,6 +294,27 @@ public sealed class SalesOrderUseCases(IDbContextFactory<SalesCoreDbContext> ses
         change(await LoadOrderAsync(db, id));
         await db.SaveChangesAsync();
         return await ReadOrderAsync(db, id);
+    }
+
+    // 受注明細は商品を持たない(列 ProductId だけ)ので、出荷明細ごとの商品を DB から読む
+    private static async Task<IReadOnlyList<ShipmentLineProduct>> ProductsOfAsync(SalesCoreDbContext db, Shipment shipment)
+    {
+        var ids = shipment.Lines.Select(l => db.Entry(l.OrderLine).Property<long>("ProductId").CurrentValue).ToList();
+        var products = await db.Products.Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+        return shipment.Lines.Select((line, i) => new ShipmentLineProduct(line, products[ids[i]])).ToList();
+    }
+
+    private static async Task<List<Stock>> StocksAsync(SalesCoreDbContext db, Warehouse warehouse, IReadOnlyList<ShipmentLineProduct> lines)
+    {
+        var ids = lines.Select(l => l.Product.Id).Distinct().ToList();
+        return await db.Stocks.Include(s => s.Product).Include(s => s.Warehouse)
+            .Where(s => s.Warehouse.Id == warehouse.Id && ids.Contains(s.Product.Id)).ToListAsync();
+    }
+
+    private static async Task<Warehouse> WarehouseOfAsync(SalesCoreDbContext db, Shipment shipment)
+    {
+        var id = db.Entry(shipment).Property<long>("WarehouseId").CurrentValue;
+        return await db.Warehouses.SingleAsync(w => w.Id == id);
     }
 
     private static async Task<SalesOrder> LoadOrderAsync(SalesCoreDbContext db, long id) =>

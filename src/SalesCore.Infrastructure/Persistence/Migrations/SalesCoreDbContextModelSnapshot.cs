@@ -1322,6 +1322,11 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<decimal>("AllocatedQuantity")
+                        .HasPrecision(15, 3)
+                        .HasColumnType("numeric(15,3)")
+                        .HasColumnName("allocated_quantity");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -1371,6 +1376,8 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
 
                     b.ToTable("stocks", null, t =>
                         {
+                            t.HasCheckConstraint("ck_stocks_allocated", "allocated_quantity >= 0 AND allocated_quantity <= on_hand_quantity");
+
                             t.HasCheckConstraint("ck_stocks_on_hand", "on_hand_quantity >= 0");
                         });
                 });
@@ -1419,6 +1426,10 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("row_version");
 
+                    b.Property<long?>("ShipmentLineId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("shipment_line_id");
+
                     b.Property<long?>("StocktakeLineId")
                         .HasColumnType("bigint")
                         .HasColumnName("stocktake_line_id");
@@ -1441,6 +1452,8 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ProductId");
+
+                    b.HasIndex("ShipmentLineId");
 
                     b.HasIndex("StocktakeLineId");
 
@@ -2237,6 +2250,11 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("SalesCore.Domain.ShipmentLine", "ShipmentLine")
+                        .WithMany()
+                        .HasForeignKey("ShipmentLineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("SalesCore.Domain.StocktakeLine", "StocktakeLine")
                         .WithMany()
                         .HasForeignKey("StocktakeLineId")
@@ -2249,6 +2267,8 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Product");
+
+                    b.Navigation("ShipmentLine");
 
                     b.Navigation("StocktakeLine");
 
