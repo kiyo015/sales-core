@@ -436,6 +436,7 @@ erDiagram
 ## 4. 在庫（倉庫マスタのみ段階1、それ以外は段階4）
 
 在庫の数は**入出庫の履歴（`stock_movements`）を正**とし、`stocks`はその集計を持つだけ（すぐ引けるように保持する写し）。数が合わなくなったら履歴から作り直せる。
+引当済み（`stocks.allocated_quantity`）は、指示のままの出荷の明細の数の合計の写し（引当の表は作らない。2026-12-09 に作った）。
 
 ```mermaid
 erDiagram
@@ -447,6 +448,7 @@ erDiagram
     stocktakes ||--|{ stocktake_lines : "明細"
     products ||--o{ stocktake_lines : "数える商品"
     stocktake_lines |o--o| stock_movements : "差の調整"
+    shipment_lines |o--o| stock_movements : "出荷の確定の出庫"
 
     warehouses {
         bigint id PK
@@ -459,18 +461,18 @@ erDiagram
         bigint product_id FK
         bigint warehouse_id FK
         numeric on_hand_quantity "実在庫(履歴の集計)。0以上(検査制約)"
-        numeric allocated_quantity "引当済み(確定していない出荷の指示の数)。Day67 に足す"
+        numeric allocated_quantity "引当済み(指示のままの出荷の数)。0以上・実在庫以下(検査制約 ck_stocks_allocated)"
     }
     stock_movements {
         bigint id PK
         bigint product_id FK
         bigint warehouse_id FK
         numeric quantity "入庫は正、出庫は負。0にしない(検査制約)"
-        varchar reason "入荷・出荷・棚卸調整(2026-12-08 は棚卸調整だけ)"
-        bigint shipment_line_id FK "出荷によるとき(Day67 に足す)"
+        varchar reason "入荷・出荷・棚卸調整(2026-12-09 は出荷と棚卸調整)"
+        bigint shipment_line_id FK "出荷の確定によるとき"
         bigint goods_receipt_line_id FK "入荷によるとき(Day70 に足す)"
         bigint stocktake_line_id FK "棚卸調整によるとき"
-        date moved_on "入出庫の日(棚卸調整は棚卸日)"
+        date moved_on "入出庫の日(出荷は出荷日、棚卸調整は棚卸日)"
     }
     stocktakes {
         bigint id PK

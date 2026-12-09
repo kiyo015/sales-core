@@ -96,6 +96,12 @@ public sealed class Stocktake
                 throw new BusinessRuleException(
                     $"{line.Product.Code} の帳簿の数が、棚卸を始めた後に変わった(開始の時 {line.BookQuantity:0.###}、今 {onHand:0.###})。中止して始め直す。");
             }
+            var allocated = byProduct.GetValueOrDefault(line.Product)?.AllocatedQuantity ?? 0m;
+            if (line.CountedQuantity < allocated)
+            {
+                throw new BusinessRuleException(
+                    $"{line.Product.Code} の数えた数 {line.CountedQuantity:0.###} が、出荷の指示の引当済み {allocated:0.###} より少ない。出荷の指示を取り消してから確定する。");
+            }
         }
         var created = new List<Stock>();
         var movements = new List<StockMovement>();
@@ -119,6 +125,26 @@ public sealed class Stocktake
         Status = StocktakeStatus.Cancelled;
     }
 
+    /// <summary>
+    /// 出荷の確定(と Day70 の入荷)の前に呼ぶ。実施中の棚卸がある倉庫では止める(2026-12-08 本人の決定)。
+    /// 最後に確定した棚卸の棚卸日以前の日付も止める(2026-12-09 本人の決定。棚卸の前に出た物が、調整と出庫で2回減らないように)。
+    /// </summary>
+    /// <param name="stocktakes">棚卸(ほかの倉庫・中止した分があってもよい)。</param>
+    public static void EnsureCanMove(Warehouse warehouse, IEnumerable<Stocktake> stocktakes, DateOnly movedOn, string dateName)
+    {
+        var own = stocktakes.Where(s => s.Warehouse == warehouse).ToList();
+        if (own.Any(s => s.Status == StocktakeStatus.InProgress))
+        {
+            throw new BusinessRuleException($"倉庫 {warehouse.Code} は棚卸の実施中。棚卸を確定か中止してから。");
+        }
+        var last = own.Where(s => s.Status == StocktakeStatus.Confirmed).Select(s => (DateOnly?)s.CountedOn).Max();
+        if (movedOn <= last)
+        {
+            throw new BusinessRuleException(
+                $"{dateName} {movedOn:yyyy-MM-dd} は、倉庫 {warehouse.Code} の最後の棚卸日({last:yyyy-MM-dd})より後にする(棚卸で数えた後の物だけを出庫にする)。");
+        }
+    }
+
     private void EnsureInProgress()
     {
         if (Status != StocktakeStatus.InProgress)
@@ -131,7 +157,8 @@ public sealed class Stocktake
     {
         StocktakeStatus.InProgress => "実施中",
         StocktakeStatus.Confirmed => "確定",
-        _ => "中止",
+        StocktakeStatus.Cancelled => "中止",
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "棚卸の状態の表記が無い。状態を足したら、ここにも足す。"),
     };
 }
 

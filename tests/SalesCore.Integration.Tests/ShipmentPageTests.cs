@@ -74,6 +74,25 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         Assert.Empty(await Orders(Roles.Sales).ListShipmentsAsync(order.Id));
     }
 
+    // 在庫が足りない時は、足りない商品ごとに指示と使える数を出す(2026-12-09 本人の決定)。倉庫には 1000 ずつ入っている
+    [Fact]
+    public async Task 在庫が足りない数量を指示すると_商品ごとに指示と使える数が出て_指示しない()
+    {
+        var (order, first, second) = await SeedApprovedOrderAsync(2000m, 5m);
+        var page = OpenNew(order.Id, Roles.Sales);
+        WaitForForm(page);
+
+        Type(page, "#warehouse", "W01");
+        Type(page, $"#quantity-{first}", "1500");
+        Type(page, $"#quantity-{second}", "5");
+        page.Find("form").Submit();
+
+        page.WaitForAssertion(() => Assert.Contains(
+            "倉庫 W01 の在庫が足りない: P001 は指示 1500、使える数 1000(実在庫 1000、引当済み 0)。", page.Find("[role=alert]").TextContent), Wait);
+        Assert.Equal("409", page.Find("[role=alert]").GetAttribute("data-status"));
+        Assert.Empty(await Orders(Roles.Sales).ListShipmentsAsync(order.Id));
+    }
+
     [Fact]
     public async Task 倉庫を選ばずに指示すると_選ぶよう求める()
     {
@@ -267,16 +286,20 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
 
     // 受注を取り消すと、出ていた指示は確定できない。指示の取消はできる(片付けられるように)
     [Fact]
-    public async Task 取り消した受注の出荷の指示には_確定のボタンが出ず_取消のボタンは出る()
+    // 指示のままの出荷がある受注は取り消せない(2026-12-09 本人の決定。それまでは取り消せて、出荷の指示が残った)
+    public async Task 指示のままの出荷がある受注を取り消すと_理由が出て_受注も出荷の指示も残る()
     {
         var (order, first, _) = await SeedApprovedOrderAsync(10m, 5m);
         var shipment = await ShipmentAsync(order.Id, (first, 4m));
-        await Orders(Roles.Sales).CancelAsync(order.Id);
         var page = OpenDetail(order.Id, Roles.Sales);
         WaitForShipment(page, shipment.Id);
 
-        Assert.Empty(page.FindAll($"#shipment-{shipment.Id} button.confirm-shipment"));
-        Assert.Single(page.FindAll($"#shipment-{shipment.Id} button.cancel-shipment"));
+        page.Find("button.cancel").Click();
+
+        page.WaitForAssertion(() => Assert.Contains(
+            $"指示のままの出荷がある受注は取り消せない({shipment.Number})。先に出荷の指示を取り消す。", page.Find("[role=alert]").TextContent), Wait);
+        Assert.Equal("Approved", (await Orders(Roles.Sales).GetAsync(order.Id)).Status);
+        Assert.Single(page.FindAll($"#shipment-{shipment.Id} button.confirm-shipment"));
     }
 
     [Fact]

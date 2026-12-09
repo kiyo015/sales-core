@@ -165,13 +165,20 @@ internal static class Configurations
     }
 
     // 在庫(2026-12-08)。数の正は入出庫の履歴で、stocks はその合計の写し。実在庫は負にしない(Domain と検査制約の二重)
+    // 引当済み(2026-12-09)は0以上・実在庫以下。同時の出荷の指示は版数が止め、検査制約は Domain を通らない書き込みを止める。
+    // ck_stocks_allocated は実在庫 >= 0 も含む。実在庫を負にする書き込みは両方に反し、ck_stocks_allocated の名で止まる(InventoryTests で確かめた)
     private static void Stocks(EntityTypeBuilder<Stock> b)
     {
-        b.ToTable("stocks", t => t.HasCheckConstraint("ck_stocks_on_hand", "on_hand_quantity >= 0"));
+        b.ToTable("stocks", t =>
+        {
+            t.HasCheckConstraint("ck_stocks_on_hand", "on_hand_quantity >= 0");
+            t.HasCheckConstraint("ck_stocks_allocated", "allocated_quantity >= 0 AND allocated_quantity <= on_hand_quantity");
+        });
         b.HasOne(s => s.Product).WithMany().HasForeignKey("ProductId").IsRequired();
         b.HasOne(s => s.Warehouse).WithMany().HasForeignKey("WarehouseId").IsRequired();
         b.HasIndex("ProductId", "WarehouseId").IsUnique(); // 商品 × 倉庫で1行
         b.Property(s => s.OnHandQuantity).HasPrecision(QuantityPrecision, QuantityScale);
+        b.Property(s => s.AllocatedQuantity).HasPrecision(QuantityPrecision, QuantityScale);
     }
 
     private static void StockMovements(EntityTypeBuilder<StockMovement> b)
@@ -180,6 +187,7 @@ internal static class Configurations
         b.HasOne(m => m.Product).WithMany().HasForeignKey("ProductId").IsRequired();
         b.HasOne(m => m.Warehouse).WithMany().HasForeignKey("WarehouseId").IsRequired();
         b.HasOne(m => m.StocktakeLine).WithMany().HasForeignKey("StocktakeLineId"); // 棚卸の調整の時だけ
+        b.HasOne(m => m.ShipmentLine).WithMany().HasForeignKey("ShipmentLineId"); // 出荷の確定の時だけ
         b.Property(m => m.Quantity).HasPrecision(QuantityPrecision, QuantityScale);
         b.Property(m => m.Reason).HasConversion<string>().HasMaxLength(30);
     }

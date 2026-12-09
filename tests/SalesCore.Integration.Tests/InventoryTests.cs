@@ -22,7 +22,7 @@ public class InventoryTests(DatabaseFixture fixture) : DatabaseTest(fixture)
 
     private async Task SeedAsync()
     {
-        await new TestScenario(Db).SeedMastersAsync();
+        await new TestScenario(Db).SeedMastersAsync(withStock: false);
         Db.Add(new Warehouse("W02", "第二倉庫"));
         await Db.SaveChangesAsync();
     }
@@ -138,7 +138,7 @@ public class InventoryTests(DatabaseFixture fixture) : DatabaseTest(fixture)
 
     // Domain を通らずに書いても、DB の検査制約が止める
     [Theory]
-    [InlineData("UPDATE stocks SET on_hand_quantity = -0.001", "ck_stocks_on_hand")]
+    [InlineData("UPDATE stocks SET on_hand_quantity = -0.001", "ck_stocks_allocated")] // ck_stocks_on_hand にも反するが、引当済み <= 実在庫 が先に止める(2026-12-09)
     [InlineData("UPDATE stock_movements SET quantity = 0", "ck_stock_movements_quantity")]
     [InlineData("UPDATE stocktake_lines SET counted_quantity = -1", "ck_stocktake_lines_quantity")]
     public async Task 実在庫を負にする書き込みと0の入出庫は_DBの検査制約でも止まる(string sql, string constraint)
@@ -149,6 +149,26 @@ public class InventoryTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         var error = await Assert.ThrowsAsync<PostgresException>(() => Db.Database.ExecuteSqlRawAsync(sql));
 
         Assert.Equal(("23514", constraint), (error.SqlState, error.ConstraintName));
+    }
+
+    // 実在庫が 0 になった在庫の行は残る。次の開始では明細に並ばず(帳簿に無い)、足して確定すると、新しい行を作らずその行を使う(PR #39 の AIレビューの Minor 2)
+    [Fact]
+    public async Task 実在庫が0の在庫の行に足して確定すると_行を作らずに同じ行が増える()
+    {
+        await SeedAsync();
+        await CountAndConfirmAsync("W01", ("P001", 10m));
+        Now = Now.AddDays(1);
+        await CountAndConfirmAsync("W01", ("P001", 0m));
+        Now = Now.AddDays(1);
+        var started = await Inventory().StartStocktakeAsync("W01");
+        Assert.Empty(started.Lines);
+
+        await Inventory().CountAsync(started.Id, new CountStocktakeLine("P001", 5m));
+        await Inventory().ConfirmStocktakeAsync(started.Id);
+
+        Assert.Equal([("W01", "P001", 5m)], (await Inventory().ListStocksAsync()).Select(s => (s.WarehouseCode, s.ProductCode, s.OnHandQuantity)));
+        Assert.Equal(1, await Db.Stocks.CountAsync());
+        Assert.Equal([10m, -10m, 5m], await Db.StockMovements.OrderBy(m => m.Id).Select(m => m.Quantity).ToListAsync());
     }
 
     [Theory]
