@@ -38,7 +38,7 @@
                 <td>@stock.OnHandQuantity.ToString("#,0.###")</td>
                 <td>@stock.AllocatedQuantity.ToString("#,0.###")</td>
                 <td>@stock.AvailableQuantity.ToString("#,0.###")</td>
-                <td><a href="@($"inventory/stocks/{stock.WarehouseCode}/{stock.ProductCode}")">履歴</a></td>
+                <td><a href="@HistoryLink(stock)">履歴</a></td>
             </tr>
         }
     </tbody>
@@ -47,6 +47,10 @@
 <p><a href="inventory/stocktakes">棚卸へ</a></p>
 
 @code {
+    // コードには / # ? % も使えるので、パスに入れる前にエスケープする(PR #41 の AIレビュー)
+    private static string HistoryLink(StockView stock) =>
+        $"inventory/stocks/{Uri.EscapeDataString(stock.WarehouseCode)}/{Uri.EscapeDataString(stock.ProductCode)}";
+
     private IReadOnlyList<StockView> stocks = [];
     private IReadOnlyList<WarehouseView> warehouses = [];
     private string warehouseCode = "";

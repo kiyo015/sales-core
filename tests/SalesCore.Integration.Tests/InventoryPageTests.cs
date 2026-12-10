@@ -1,5 +1,6 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SalesCore.Application;
@@ -130,6 +131,35 @@ public class InventoryPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         var history = _screen.Render<StockHistory>(p => p.Add(h => h.WarehouseCode, "W02").Add(h => h.ProductCode, "P001"));
         history.WaitForAssertion(() => Assert.Equal(["2000-01-01 棚卸の調整 4 4"], Rows(history, 4)), Wait);
         Assert.StartsWith("inventory/stocktakes/", history.Find("tbody tr a").GetAttribute("href"));
+    }
+
+    // コードに使える記号(/ # ? %。業務ルール集「マスタの登録」は長さと前後の空白しか決めていない)でも、
+    // 一覧のリンクを本物の Router で辿ると、その商品 × 倉庫の履歴が開く(PR #41 の AIレビューの Important 2)
+    [Fact]
+    public async Task 記号を含むコードでも_一覧のリンクからその商品と倉庫の履歴が開く()
+    {
+        var scenario = new TestScenario(Db);
+        var m = await scenario.SeedMastersAsync(withStock: false);
+        var warehouse = new Warehouse("W/3", "記号の倉庫");
+        var product = new Product("P#1?%", "記号の商品", "個", m.StandardProduct.TaxCategory, 100m);
+        Db.AddRange(warehouse, product);
+        await scenario.AddStockAsync(warehouse, (product, 7m));
+        var stocks = Open<Stocks>(Roles.Sales);
+        stocks.WaitForAssertion(() => Assert.Equal(["W/3 P#1?% 記号の商品 7 0 7"], Rows(stocks, 6)), Wait);
+
+        Navigation.NavigateTo(stocks.Find("tbody tr a").GetAttribute("href")!);
+        var router = _screen.Render<Router>(p => p
+            .Add(r => r.AppAssembly, typeof(Stocks).Assembly)
+            .Add(r => r.Found, (RenderFragment<RouteData>)(route => builder =>
+            {
+                builder.OpenComponent<RouteView>(0);
+                builder.AddAttribute(1, nameof(RouteView.RouteData), route);
+                builder.CloseComponent();
+            }))
+            .Add(r => r.NotFound, (RenderFragment)(builder => builder.AddContent(0, "not found"))));
+
+        router.WaitForAssertion(() => Assert.Equal("入出庫の履歴（W/3・P#1?%）", router.Find("h1").TextContent), Wait);
+        router.WaitForAssertion(() => Assert.Equal(["2000-01-01 棚卸の調整 7 7"], Rows(router, 4)), Wait);
     }
 
     public void Dispose() => _screen.Dispose();
