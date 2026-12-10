@@ -16,8 +16,19 @@ public static class SalesOrderActions
             && (status is not SalesOrderStatus.PendingApproval || Permissions.Allows(user, Operation.ApprovePendingSalesOrder));
     }
 
-    public static bool CanCancel(ICurrentUser user, SalesOrderView order) =>
+    /// <summary>取消は、指示のままの出荷が無い時だけ(2026-12-09 本人の決定。ある時はボタンの代わりに理由を出す。2026-12-10 本人の決定)。</summary>
+    public static bool CanCancel(ICurrentUser user, SalesOrderView order, IReadOnlyList<ShipmentView> shipments) =>
+        MayCancel(user, order) && InstructedNumbers(shipments).Count == 0;
+
+    /// <summary>状態と役割では取り消せるが、指示のままの出荷があって取り消せない時、その出荷の番号(それ以外は空)。</summary>
+    public static IReadOnlyList<string> CancelBlockedBy(ICurrentUser user, SalesOrderView order, IReadOnlyList<ShipmentView> shipments) =>
+        MayCancel(user, order) ? InstructedNumbers(shipments) : [];
+
+    private static bool MayCancel(ICurrentUser user, SalesOrderView order) =>
         StatusOf(order).CanCancel() && Permissions.Allows(user, Operation.CancelSalesOrder);
+
+    private static List<string> InstructedNumbers(IReadOnlyList<ShipmentView> shipments) =>
+        [.. shipments.Where(s => StatusOf(s) == ShipmentStatus.Instructed).Select(s => s.Number)];
 
     public static bool CanInstructShipment(ICurrentUser user, SalesOrderView order) =>
         StatusOf(order).CanShip() && Permissions.Allows(user, Operation.InstructShipment);

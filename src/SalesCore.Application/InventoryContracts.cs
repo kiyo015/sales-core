@@ -2,8 +2,17 @@ namespace SalesCore.Application;
 
 // 在庫と棚卸の画面の入力と出力(2026-12-08)。商品・倉庫はコードで指す。
 
-/// <summary>在庫(商品 × 倉庫の実在庫)。</summary>
-public sealed record StockView(string WarehouseCode, string ProductCode, string ProductName, decimal OnHandQuantity);
+/// <summary>在庫(商品 × 倉庫)。使える数 = 実在庫 − 引当済み(出荷の指示のままの数)。</summary>
+public sealed record StockView(string WarehouseCode, string ProductCode, string ProductName, decimal OnHandQuantity, decimal AllocatedQuantity, decimal AvailableQuantity);
+
+/// <summary>
+/// 入出庫の履歴の1行(商品 × 倉庫)。残高はその行までの合計(実在庫)。
+/// 理由が出荷なら出荷の番号、棚卸の調整なら棚卸の id を持つ。
+/// </summary>
+public sealed record StockMovementView(DateOnly MovedOn, string Reason, decimal Quantity, decimal Balance, string? ShipmentNumber, long? StocktakeId);
+
+/// <summary>棚卸の一覧の1行。</summary>
+public sealed record StocktakeSummaryView(long Id, string WarehouseCode, DateOnly CountedOn, string Status);
 
 /// <summary>棚卸。状態は 実施中・確定・中止。</summary>
 public sealed record StocktakeView(long Id, string WarehouseCode, DateOnly CountedOn, string Status, IReadOnlyList<StocktakeLineView> Lines);

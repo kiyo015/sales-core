@@ -11,16 +11,64 @@ namespace SalesCore.Application;
 /// </summary>
 public sealed class InventoryUseCases(IDbContextFactory<SalesCoreDbContext> sessions, TimeProvider clock, ICurrentUser user)
 {
-    /// <summary>在庫の一覧(倉庫・商品のコードの順)。</summary>
-    public async Task<IReadOnlyList<StockView>> ListStocksAsync()
+    /// <summary>
+    /// 在庫の一覧(倉庫・商品のコードの順)。倉庫を指せばその倉庫だけ。
+    /// 実在庫も引当済みも0の行は出さない(棚卸で0にした行は残るが、一覧には出さない。2026-12-10 本人の決定。履歴では追える)。
+    /// </summary>
+    public async Task<IReadOnlyList<StockView>> ListStocksAsync(string? warehouseCode = null)
     {
         Permissions.Require(user, Operation.ViewPurchasing);
         await using var db = await sessions.CreateDbContextAsync();
         return await db.Stocks.AsNoTracking()
+            .Where(s => s.OnHandQuantity != 0m || s.AllocatedQuantity != 0m)
+            .Where(s => warehouseCode == null || s.Warehouse.Code == warehouseCode)
             .OrderBy(s => s.Warehouse.Code).ThenBy(s => s.Product.Code)
-            .Select(s => new StockView(s.Warehouse.Code, s.Product.Code, s.Product.Name, s.OnHandQuantity))
+            .Select(s => new StockView(s.Warehouse.Code, s.Product.Code, s.Product.Name, s.OnHandQuantity, s.AllocatedQuantity, s.OnHandQuantity - s.AllocatedQuantity))
             .ToListAsync();
     }
+
+    /// <summary>
+    /// 入出庫の履歴(商品 × 倉庫。入出庫の日の順、同じ日は記録の順)。残高はその行までの合計(最後の行の残高が実在庫)。
+    /// 無い商品・倉庫は空(在庫の一覧の行から開くので、理由は出さない)。
+    /// </summary>
+    public async Task<IReadOnlyList<StockMovementView>> ListMovementsAsync(string warehouseCode, string productCode)
+    {
+        Permissions.Require(user, Operation.ViewPurchasing);
+        await using var db = await sessions.CreateDbContextAsync();
+        var movements = await db.StockMovements.AsNoTracking()
+            .Where(m => m.Warehouse.Code == warehouseCode && m.Product.Code == productCode)
+            .OrderBy(m => m.MovedOn).ThenBy(m => m.Id)
+            .Select(m => new
+            {
+                m.MovedOn,
+                m.Reason,
+                m.Quantity,
+                Shipment = db.Shipments.Where(s => s.Lines.Any(l => l.Id == m.ShipmentLine!.Id)).Select(s => EF.Property<string>(s, "Number")).FirstOrDefault(),
+                Stocktake = db.Stocktakes.Where(s => s.Lines.Any(l => l.Id == m.StocktakeLine!.Id)).Select(s => (long?)s.Id).FirstOrDefault(),
+            })
+            .ToListAsync();
+        var balance = 0m;
+        return movements.Select(m => new StockMovementView(m.MovedOn, ReasonText(m.Reason), m.Quantity, balance += m.Quantity, m.Shipment, m.Stocktake)).ToList();
+    }
+
+    /// <summary>棚卸の一覧(棚卸日の新しい順、同じ日は後に始めた順)。</summary>
+    public async Task<IReadOnlyList<StocktakeSummaryView>> ListStocktakesAsync()
+    {
+        Permissions.Require(user, Operation.ViewPurchasing);
+        await using var db = await sessions.CreateDbContextAsync();
+        var stocktakes = await db.Stocktakes.AsNoTracking()
+            .OrderByDescending(s => s.CountedOn).ThenByDescending(s => s.Id)
+            .Select(s => new { s.Id, Warehouse = s.Warehouse.Code, s.CountedOn, s.Status })
+            .ToListAsync();
+        return stocktakes.Select(s => new StocktakeSummaryView(s.Id, s.Warehouse, s.CountedOn, Stocktake.StatusText(s.Status))).ToList();
+    }
+
+    private static string ReasonText(StockMovementReason reason) => reason switch
+    {
+        StockMovementReason.StocktakeAdjustment => "棚卸の調整",
+        StockMovementReason.Shipment => "出荷",
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "入出庫の理由の表記が無い。理由を足したら、ここにも足す。"),
+    };
 
     public async Task<StocktakeView> GetStocktakeAsync(long id)
     {

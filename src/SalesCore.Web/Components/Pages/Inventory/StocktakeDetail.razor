@@ -1,0 +1,145 @@
+@page "/inventory/stocktakes/{Id:long}"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject InventoryUseCases Inventory
+@inject MasterUseCases Masters
+@inject ICurrentUser CurrentUser
+
+@* 棚卸の詳細と、数える・確定・中止。参照は全員、操作は購買と管理者で、実施中の時だけ口を出す(業務ルール集「役割」「6. 在庫」)。
+   帳簿の商品は行ごとに数え、帳簿に無い商品は足して数える。全部数えないと確定できない(2026-12-08 本人の決定)。
+   確定すると棚卸日以前の出荷日では出荷を確定できなくなるので、確定の前に注意書きを出す(2026-12-10 本人の決定。止めはしない) *@
+
+<PageTitle>棚卸</PageTitle>
+
+<h1>棚卸 @Id</h1>
+
+<ErrorMessage Error="Error" />
+@if (done is not null)
+{
+    <p role="status">@done</p>
+}
+
+@if (stocktake is not null)
+{
+    <dl>
+        <dt>倉庫</dt>
+        <dd>@stocktake.WarehouseCode</dd>
+        <dt>棚卸日</dt>
+        <dd>@CountedOn</dd>
+        <dt>状態</dt>
+        <dd class="status">@stocktake.Status</dd>
+    </dl>
+
+    <table>
+        <thead>
+            <tr><th>商品</th><th>商品名</th><th>帳簿の数</th><th>数えた数</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var line in stocktake.Lines)
+            {
+                <tr id="line-@line.ProductCode">
+                    <td>@line.ProductCode</td>
+                    <td>@line.ProductName</td>
+                    <td>@line.BookQuantity.ToString("#,0.###")</td>
+                    <td>@line.CountedQuantity?.ToString("#,0.###")</td>
+                    <td>
+                        @if (CanOperate)
+                        {
+                            <input id="counted-@line.ProductCode" type="number" min="0" step="0.001" @bind="counts[line.ProductCode]" />
+                            <button type="button" class="count" disabled="@(counts[line.ProductCode] is null)" @onclick="() => CountAsync(line.ProductCode)">数える</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (CanOperate)
+    {
+        <EditForm id="add-line" Model="addition" OnSubmit="AddAsync" FormName="add-stocktake-line">
+            <fieldset>
+                <legend>帳簿に無い商品を足して数える</legend>
+                <label>
+                    商品
+                    <InputSelect id="add-product" @bind-Value="addition.ProductCode">
+                        <option value="">選ぶ</option>
+                        @foreach (var product in products.Where(p => stocktake.Lines.All(l => l.ProductCode != p.Code)))
+                        {
+                            <option value="@product.Code">@product.Code @product.Name</option>
+                        }
+                    </InputSelect>
+                </label>
+                <label>数えた数 <InputNumber id="add-quantity" @bind-Value="addition.Quantity" min="0" step="0.001" /></label>
+                <button type="submit" disabled="@(addition.ProductCode is null or "" || addition.Quantity is null)">足す</button>
+            </fieldset>
+        </EditForm>
+
+        <p class="confirm-note">確定すると、@CountedOn 以前の出荷日では、倉庫 @stocktake.WarehouseCode の出荷を確定できない(出荷日を翌日からにする)。</p>
+        <button type="button" class="confirm" @onclick="ConfirmAsync">確定</button>
+        <button type="button" class="cancel-stocktake" @onclick="CancelAsync">中止</button>
+    }
+}
+
+<p><a href="inventory/stocktakes">棚卸の一覧へ</a></p>
+
+@code {
+    [Parameter]
+    public long Id { get; set; }
+
+    private StocktakeView? stocktake;
+    private IReadOnlyList<ProductView> products = [];
+    private readonly Dictionary<string, decimal?> counts = [];
+    private Input addition = new();
+    private string? done;
+
+    private bool CanOperate => stocktake?.Status == "実施中" && Permissions.Allows(CurrentUser, Operation.Stocktake);
+
+    private string CountedOn => stocktake!.CountedOn.ToString("yyyy-MM-dd");
+
+    protected override Task OnParametersSetAsync() => RunAsync(async () =>
+    {
+        // 無効な商品は足せない(Domain も拒む)ので、選択肢に出さない
+        products = (await Masters.ListProductsAsync()).Where(p => p.IsActive).ToList();
+        Show(await Inventory.GetStocktakeAsync(Id));
+    });
+
+    // 数えた数を入れるまでボタンは押せない(空の数は送らない)
+    private async Task CountAsync(string productCode)
+    {
+        if (counts[productCode] is not { } quantity) return;
+        await ChangeAsync(async () => Show(await Inventory.CountAsync(Id, new CountStocktakeLine(productCode, quantity))), $"{productCode} を数えました。");
+    }
+
+    private async Task AddAsync()
+    {
+        if (addition is not { ProductCode: { Length: > 0 } product, Quantity: { } quantity }) return; // 選ぶまでボタンは押せない
+        if (await ChangeAsync(async () => Show(await Inventory.CountAsync(Id, new CountStocktakeLine(product, quantity))), $"{product} を足しました。"))
+        {
+            addition = new();
+        }
+    }
+
+    private Task ConfirmAsync() => ChangeAsync(async () => Show(await Inventory.ConfirmStocktakeAsync(Id)), "棚卸を確定しました。");
+
+    private Task CancelAsync() => ChangeAsync(async () => Show(await Inventory.CancelStocktakeAsync(Id)), "棚卸を中止しました。");
+
+    private async Task<bool> ChangeAsync(Func<Task> operation, string message)
+    {
+        done = null;
+        var ok = await RunAsync(operation);
+        if (ok) done = message;
+        return ok;
+    }
+
+    private void Show(StocktakeView view)
+    {
+        stocktake = view;
+        foreach (var line in view.Lines) counts[line.ProductCode] = line.CountedQuantity;
+    }
+
+    private sealed class Input
+    {
+        public string? ProductCode { get; set; }
+        public decimal? Quantity { get; set; }
+    }
+}

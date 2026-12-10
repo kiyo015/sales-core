@@ -1,0 +1,65 @@
+@page "/inventory/stocks"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject InventoryUseCases Inventory
+@inject MasterUseCases Masters
+
+@* 在庫の一覧(商品 × 倉庫)。参照は全員(業務ルール集「役割」)。使える数 = 実在庫 − 引当済み(出荷の指示のままの数)。
+   実在庫も引当済みも0の行は出さない。行から、その商品 × 倉庫の入出庫の履歴を開く(2026-12-10 本人の決定) *@
+
+<PageTitle>在庫</PageTitle>
+
+<h1>在庫</h1>
+
+<ErrorMessage Error="Error" />
+
+<label>
+    倉庫
+    <select id="warehouse-filter" @bind="warehouseCode" @bind:after="FilterAsync">
+        <option value="">すべて</option>
+        @foreach (var warehouse in warehouses)
+        {
+            <option value="@warehouse.Code">@warehouse.Code @warehouse.Name</option>
+        }
+    </select>
+</label>
+
+<table>
+    <thead>
+        <tr><th>倉庫</th><th>商品</th><th>商品名</th><th>実在庫</th><th>引当済み</th><th>使える数</th><th></th></tr>
+    </thead>
+    <tbody>
+        @foreach (var stock in stocks)
+        {
+            <tr>
+                <td>@stock.WarehouseCode</td>
+                <td>@stock.ProductCode</td>
+                <td>@stock.ProductName</td>
+                <td>@stock.OnHandQuantity.ToString("#,0.###")</td>
+                <td>@stock.AllocatedQuantity.ToString("#,0.###")</td>
+                <td>@stock.AvailableQuantity.ToString("#,0.###")</td>
+                <td><a href="@HistoryLink(stock)">履歴</a></td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<p><a href="inventory/stocktakes">棚卸へ</a></p>
+
+@code {
+    // コードには / # ? % も使えるので、パスに入れる前にエスケープする(PR #41 の AIレビュー)
+    private static string HistoryLink(StockView stock) =>
+        $"inventory/stocks/{Uri.EscapeDataString(stock.WarehouseCode)}/{Uri.EscapeDataString(stock.ProductCode)}";
+
+    private IReadOnlyList<StockView> stocks = [];
+    private IReadOnlyList<WarehouseView> warehouses = [];
+    private string warehouseCode = "";
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        warehouses = await Masters.ListWarehousesAsync();
+        stocks = await Inventory.ListStocksAsync();
+    });
+
+    private Task FilterAsync() => RunAsync(async () => stocks = await Inventory.ListStocksAsync(warehouseCode == "" ? null : warehouseCode));
+}

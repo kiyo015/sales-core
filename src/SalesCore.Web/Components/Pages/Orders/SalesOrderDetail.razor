@@ -35,9 +35,13 @@
     {
         <button type="button" class="approve" @onclick="ApproveAsync">承認</button>
     }
-    @if (SalesOrderActions.CanCancel(CurrentUser, order))
+    @if (SalesOrderActions.CanCancel(CurrentUser, order, shipments))
     {
         <button type="button" class="cancel" @onclick="CancelAsync">取消</button>
+    }
+    else if (SalesOrderActions.CancelBlockedBy(CurrentUser, order, shipments) is { Count: > 0 } blocking)
+    {
+        <p class="cancel-blocked">指示のままの出荷 @string.Join("、", blocking) があるので、受注は取り消せない。先に出荷の指示を取り消す。</p>
     }
 
     <table>

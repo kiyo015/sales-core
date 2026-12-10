@@ -230,7 +230,7 @@ public sealed class ShipmentStockTests(DatabaseFixture fixture) : ApiTest(fixtur
     }
 
     [Fact]
-    public async Task 数えた数が引当済みより少ない棚卸は_409で確定しない()
+    public async Task 数えた数が引当済みより少ない棚卸は_理由付きで確定しない()
     {
         await SeedAsync();
         var api = Api();
@@ -245,5 +245,67 @@ public sealed class ShipmentStockTests(DatabaseFixture fixture) : ApiTest(fixtur
 
         Assert.Equal("P001 の数えた数 5 が、出荷の指示の引当済み 6 より少ない。出荷の指示を取り消してから確定する。", error.Message);
         Assert.Equal([("P001", 10m, 6m), ("P002", 1m, 0m)], await StocksAsync());
+    }
+
+    // ── 在庫の一覧と入出庫の履歴(2026-12-10 本人の決定: 0の行は出さない、履歴は商品 × 倉庫の行から開く) ──
+
+    // 参照は全員(業務ルール集「役割」)。営業で読む
+    private InventoryUseCases Inventory(params string[] roles)
+    {
+        var user = TestUser.With(roles.Length == 0 ? [Roles.Sales] : roles);
+        return new(Sessions(user), Clock, user);
+    }
+
+    // W01: P001 10・P002 1(2000-01-01)。P001 を 3 出荷して確定(10/5)、2 を指示のまま。
+    // 今日(API の今日)の棚卸で P001 を 8(+1)、P002 を 0(−1)と数える。W02: P001 4(2000-01-01)
+    private async Task<(ShipmentView Shipped, StocktakeView Stocktake)> SeedHistoryAsync()
+    {
+        await SeedAsync();
+        var w02 = new Warehouse("W02", "第二倉庫");
+        Db.Add(w02);
+        await new TestScenario(Db).AddStockAsync(w02, (await Db.Products.SingleAsync(p => p.Code == "P001"), 4m));
+        var api = Api();
+        var order = await ApprovedOrderAsync(api, new CreateSalesOrderLine("P001", 5m));
+        var shipped = await InstructAsync(api, order, 3m);
+        await Send<ShipmentView>(api, $"/shipments/{shipped.Id}/confirm", new ConfirmShipment(ShippedOn));
+        await InstructAsync(api, order, 2m);
+        var inventory = Inventory(Roles.Purchasing);
+        var stocktake = await inventory.StartStocktakeAsync("W01");
+        await inventory.CountAsync(stocktake.Id, new CountStocktakeLine("P001", 8m));
+        await inventory.CountAsync(stocktake.Id, new CountStocktakeLine("P002", 0m));
+        return (shipped, await inventory.ConfirmStocktakeAsync(stocktake.Id));
+    }
+
+    [Fact]
+    public async Task 在庫の一覧は実在庫か引当済みが0でない行だけを出し_引当済みと使える数を出して_倉庫で絞れる()
+    {
+        await SeedHistoryAsync();
+
+        var all = await Inventory().ListStocksAsync();
+        var w02 = await Inventory().ListStocksAsync("W02");
+
+        Assert.Equal(
+            [("W01", "P001", 8m, 2m, 6m), ("W02", "P001", 4m, 0m, 4m)],
+            all.Select(s => (s.WarehouseCode, s.ProductCode, s.OnHandQuantity, s.AllocatedQuantity, s.AvailableQuantity)));
+        Assert.Equal([("W02", "P001")], w02.Select(s => (s.WarehouseCode, s.ProductCode)));
+        Assert.Equal(1, await Db.Stocks.CountAsync(s => s.Product.Code == "P002" && s.OnHandQuantity == 0m)); // 行は残っている
+    }
+
+    [Fact]
+    public async Task 入出庫の履歴は商品と倉庫ごとに日付の順で_残高と出荷の番号と棚卸を出す()
+    {
+        var (shipped, stocktake) = await SeedHistoryAsync();
+
+        var history = await Inventory().ListMovementsAsync("W01", "P001");
+
+        Assert.Equal(
+            [
+                (new DateOnly(2000, 1, 1), "棚卸の調整", 10m, 10m, (string?)null, true),
+                (ShippedOn, "出荷", -3m, 7m, shipped.Number, false),
+                (stocktake.CountedOn, "棚卸の調整", 1m, 8m, null, true),
+            ],
+            history.Select(m => (m.MovedOn, m.Reason, m.Quantity, m.Balance, m.ShipmentNumber, m.StocktakeId is not null)));
+        Assert.Equal(stocktake.Id, history[^1].StocktakeId);
+        Assert.Equal([(4m, 4m)], (await Inventory().ListMovementsAsync("W02", "P001")).Select(m => (m.Quantity, m.Balance))); // ほかの倉庫は混ざらない
     }
 }

@@ -16,13 +16,13 @@ public class SharedComponentTests : BunitContext
     [InlineData(Roles.Accounting)]
     [InlineData(Roles.Purchasing)]
     [InlineData(Roles.Admin)]
-    public void 参照できる役割には_見積と受注と請求書と入金とマスタと仕入先のメニューが出る(string role)
+    public void 参照できる役割には_見積と受注と請求書と入金とマスタと仕入先と在庫のメニューが出る(string role)
     {
         Services.AddSingleton<ICurrentUser>(new FakeUser(role));
 
         var menu = Render<NavMenu>();
 
-        Assert.Equal(["トップ", "見積", "受注", "請求書", "入金", "売掛金の残高", "得意先", "商品", "得意先別単価", "倉庫", "仕入先", "仕入単価"], menu.FindAll("a").Select(a => a.TextContent));
+        Assert.Equal(["トップ", "見積", "受注", "請求書", "入金", "売掛金の残高", "得意先", "商品", "得意先別単価", "倉庫", "仕入先", "仕入単価", "在庫", "棚卸"], menu.FindAll("a").Select(a => a.TextContent));
     }
 
     [Fact]
