@@ -1,0 +1,54 @@
+@page "/inventory/stocks/{WarehouseCode}/{ProductCode}"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject InventoryUseCases Inventory
+
+@* 入出庫の履歴(商品 × 倉庫)。参照は全員。在庫の一覧の行から開く(2026-12-10 本人の決定)。
+   残高はその行までの合計で、最後の行の残高が実在庫。出荷は出荷の番号、棚卸の調整はその棚卸を出す *@
+
+<PageTitle>入出庫の履歴</PageTitle>
+
+<h1>入出庫の履歴（@WarehouseCode・@ProductCode）</h1>
+
+<ErrorMessage Error="Error" />
+
+<table>
+    <thead>
+        <tr><th>日付</th><th>理由</th><th>数</th><th>残高</th><th>元</th></tr>
+    </thead>
+    <tbody>
+        @foreach (var movement in movements)
+        {
+            <tr>
+                <td>@movement.MovedOn.ToString("yyyy-MM-dd")</td>
+                <td>@movement.Reason</td>
+                <td>@movement.Quantity.ToString("#,0.###")</td>
+                <td>@movement.Balance.ToString("#,0.###")</td>
+                <td>
+                    @if (movement.StocktakeId is { } stocktakeId)
+                    {
+                        <a href="@($"inventory/stocktakes/{stocktakeId}")">棚卸 @stocktakeId</a>
+                    }
+                    else
+                    {
+                        @movement.ShipmentNumber
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<p><a href="inventory/stocks">在庫の一覧へ</a></p>
+
+@code {
+    [Parameter]
+    public string WarehouseCode { get; set; } = "";
+
+    [Parameter]
+    public string ProductCode { get; set; } = "";
+
+    private IReadOnlyList<StockMovementView> movements = [];
+
+    protected override Task OnParametersSetAsync() => RunAsync(async () => movements = await Inventory.ListMovementsAsync(WarehouseCode, ProductCode));
+}

@@ -2,6 +2,7 @@ global using static SalesCore.Integration.Tests.PageInput;
 
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace SalesCore.Integration.Tests;
 
@@ -24,4 +25,15 @@ internal static class PageInput
         page.InvokeAsync(() => page.Find(selector).Change(value)).GetAwaiter().GetResult();
         page.WaitForAssertion(() => Assert.Equal(value, page.Find(selector).GetAttribute("value") ?? ""), Wait);
     }
+
+    /// <summary>
+    /// ボタンを押す。<see cref="Type"/> と同じ理由で、探すのと押すのを描画と同じ順番待ちの中で行う。
+    /// 段階4の新しい画面のテストは、<c>Click()</c> を直接呼ばずにこれを使う(段階4で試すこと1。2026-12-10 に足した。それまでの約70か所は Day77)。
+    /// </summary>
+    public static void Press<TPage>(IRenderedComponent<TPage> page, string selector) where TPage : IComponent =>
+        page.InvokeAsync(() => page.Find(selector).ClickAsync(new MouseEventArgs())).GetAwaiter().GetResult();
+
+    /// <summary>フォームを送る。<see cref="Press"/> と同じ(<c>Submit()</c> を直接呼ばない)。</summary>
+    public static void SubmitForm<TPage>(IRenderedComponent<TPage> page, string selector = "form") where TPage : IComponent =>
+        page.InvokeAsync(() => page.Find(selector).SubmitAsync()).GetAwaiter().GetResult();
 }

@@ -1,0 +1,80 @@
+@page "/inventory/stocktakes"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject InventoryUseCases Inventory
+@inject MasterUseCases Masters
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+
+@* 棚卸の一覧と開始。一覧は全員、開始は購買と管理者(業務ルール集「役割」)。棚卸日は開始した日(2026-12-08 本人の決定)。
+   開始の欄を隠すのは使い勝手のためで、守りは入口の検査 *@
+
+<PageTitle>棚卸</PageTitle>
+
+<h1>棚卸</h1>
+
+<ErrorMessage Error="Error" />
+
+@if (Permissions.Allows(CurrentUser, Operation.Stocktake))
+{
+    <EditForm Model="form" OnSubmit="StartAsync" FormName="start-stocktake">
+        <fieldset>
+            <legend>棚卸を始める（棚卸日は今日。倉庫の帳簿にある商品を並べる）</legend>
+            <label>
+                倉庫
+                <InputSelect id="warehouse" @bind-Value="form.WarehouseCode">
+                    <option value="">選ぶ</option>
+                    @foreach (var warehouse in warehouses)
+                    {
+                        <option value="@warehouse.Code">@warehouse.Code @warehouse.Name</option>
+                    }
+                </InputSelect>
+            </label>
+            <button type="submit">始める</button>
+        </fieldset>
+    </EditForm>
+}
+
+<table>
+    <thead>
+        <tr><th>番号</th><th>倉庫</th><th>棚卸日</th><th>状態</th></tr>
+    </thead>
+    <tbody>
+        @foreach (var stocktake in stocktakes)
+        {
+            <tr>
+                <td><a href="@($"inventory/stocktakes/{stocktake.Id}")">@stocktake.Id</a></td>
+                <td>@stocktake.WarehouseCode</td>
+                <td>@stocktake.CountedOn.ToString("yyyy-MM-dd")</td>
+                <td>@stocktake.Status</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<p><a href="inventory/stocks">在庫の一覧へ</a></p>
+
+@code {
+    private IReadOnlyList<StocktakeSummaryView> stocktakes = [];
+    private IReadOnlyList<WarehouseView> warehouses = [];
+    private readonly Input form = new();
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        // 無効な倉庫では始められない(ユースケースも拒む)ので、選択肢に出さない
+        warehouses = (await Masters.ListWarehousesAsync()).Where(w => w.IsActive).ToList();
+        stocktakes = await Inventory.ListStocktakesAsync();
+    });
+
+    private async Task StartAsync()
+    {
+        StocktakeView? started = null;
+        await RunAsync(async () => started = await Inventory.StartStocktakeAsync(form.WarehouseCode ?? ""));
+        if (started is not null) Navigation.NavigateTo($"inventory/stocktakes/{started.Id}");
+    }
+
+    private sealed class Input
+    {
+        public string? WarehouseCode { get; set; }
+    }
+}

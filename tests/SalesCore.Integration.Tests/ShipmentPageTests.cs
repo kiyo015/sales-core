@@ -284,22 +284,24 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         Assert.Empty(page.FindAll($"#shipment-{shipment.Id} button"));
     }
 
-    // 受注を取り消すと、出ていた指示は確定できない。指示の取消はできる(片付けられるように)
+    // 指示のままの出荷がある受注は取り消せない(2026-12-09 本人の決定)。取消のボタンの代わりに理由を出し、
+    // 出荷の指示を取り消すとボタンが出る(2026-12-10 本人の決定。それまではボタンを出し、押すと理由が出た)。止めるのはユースケース(ShipmentStockTests)
     [Fact]
-    // 指示のままの出荷がある受注は取り消せない(2026-12-09 本人の決定。それまでは取り消せて、出荷の指示が残った)
-    public async Task 指示のままの出荷がある受注を取り消すと_理由が出て_受注も出荷の指示も残る()
+    public async Task 指示のままの出荷がある受注には取消のボタンが無く理由が出て_指示を取り消すとボタンが出る()
     {
         var (order, first, _) = await SeedApprovedOrderAsync(10m, 5m);
         var shipment = await ShipmentAsync(order.Id, (first, 4m));
         var page = OpenDetail(order.Id, Roles.Sales);
         WaitForShipment(page, shipment.Id);
 
-        page.Find("button.cancel").Click();
+        Assert.Empty(page.FindAll("button.cancel"));
+        Assert.Equal($"指示のままの出荷 {shipment.Number} があるので、受注は取り消せない。先に出荷の指示を取り消す。", page.Find(".cancel-blocked").TextContent.Trim());
 
-        page.WaitForAssertion(() => Assert.Contains(
-            $"指示のままの出荷がある受注は取り消せない({shipment.Number})。先に出荷の指示を取り消す。", page.Find("[role=alert]").TextContent), Wait);
+        Press(page, $"#shipment-{shipment.Id} button.cancel-shipment");
+
+        page.WaitForAssertion(() => Assert.Single(page.FindAll("button.cancel")), Wait);
+        Assert.Empty(page.FindAll(".cancel-blocked"));
         Assert.Equal("Approved", (await Orders(Roles.Sales).GetAsync(order.Id)).Status);
-        Assert.Single(page.FindAll($"#shipment-{shipment.Id} button.confirm-shipment"));
     }
 
     [Fact]

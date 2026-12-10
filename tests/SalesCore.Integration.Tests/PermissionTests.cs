@@ -113,6 +113,8 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             ("MasterUseCases.ListSupplierPricesAsync", u => u.Masters.ListSupplierPricesAsync()),
             ("InventoryUseCases.ListStocksAsync", u => u.Inventory.ListStocksAsync()),
             ("InventoryUseCases.GetStocktakeAsync", u => u.Inventory.GetStocktakeAsync(NoSuchId)),
+            ("InventoryUseCases.ListMovementsAsync", u => u.Inventory.ListMovementsAsync("NO-SUCH", "NO-SUCH")),
+            ("InventoryUseCases.ListStocktakesAsync", u => u.Inventory.ListStocktakesAsync()),
         ],
         // 検査を通れば、入力の誤り(空のコード)・無い id で止まる(何も登録しない)。仕入先の変更・無効化はまだ無い(ほかのマスタと同じ)
         ["仕入先・仕入単価の登録・変更"] =
