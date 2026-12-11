@@ -308,4 +308,26 @@ public sealed class ShipmentStockTests(DatabaseFixture fixture) : ApiTest(fixtur
         Assert.Equal(stocktake.Id, history[^1].StocktakeId);
         Assert.Equal([(4m, 4m)], (await Inventory().ListMovementsAsync("W02", "P001")).Select(m => (m.Quantity, m.Balance))); // ほかの倉庫は混ざらない
     }
+
+    // 同じ日の入出庫は記録の順(PR #41 の AIレビューの Minor 2)。先の出庫を書き換えて表の後ろに動かし、順を指定しない読み込みで
+    // 後の出庫が先に来やすくしている。ただし並びは実行計画しだいで、ThenBy を外しても落ちたのは4回中2回(2026-12-11 の対照実験)。
+    // 確実に確かめるなら SQL の ORDER BY を見るしかなく、今はしない
+    [Fact]
+    public async Task 同じ日の入出庫は記録の順に並び_残高もその順で足す()
+    {
+        await SeedAsync();
+        var api = Api();
+        var order = await ApprovedOrderAsync(api, new CreateSalesOrderLine("P001", 5m));
+        var first = await InstructAsync(api, order, 3m);
+        var second = await InstructAsync(api, order, 2m);
+        await Send<ShipmentView>(api, $"/shipments/{first.Id}/confirm", new ConfirmShipment(ShippedOn));
+        await Send<ShipmentView>(api, $"/shipments/{second.Id}/confirm", new ConfirmShipment(ShippedOn));
+        await Db.Database.ExecuteSqlAsync($"UPDATE stock_movements SET quantity = quantity WHERE quantity = -3");
+
+        var history = await Inventory().ListMovementsAsync("W01", "P001");
+
+        Assert.Equal(
+            [(new DateOnly(2000, 1, 1), 10m, 10m, (string?)null), (ShippedOn, -3m, 7m, first.Number), (ShippedOn, -2m, 5m, second.Number)],
+            history.Select(m => (m.MovedOn, m.Quantity, m.Balance, m.ShipmentNumber)));
+    }
 }

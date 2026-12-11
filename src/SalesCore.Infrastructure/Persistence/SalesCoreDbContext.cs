@@ -43,6 +43,8 @@ public sealed class SalesCoreDbContext(DbContextOptions<SalesCoreDbContext> opti
 
     public DbSet<Stocktake> Stocktakes => Set<Stocktake>();
 
+    public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
+
     public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
 
     public DbSet<Shipment> Shipments => Set<Shipment>();
@@ -132,6 +134,7 @@ public sealed class SalesCoreDbContext(DbContextOptions<SalesCoreDbContext> opti
         TouchRoots<SalesOrderLine, SalesOrder>("SalesOrderId");
         TouchRoots<QuotationLine, Quotation>("QuotationId");
         TouchRoots<StocktakeLine, Stocktake>("StocktakeId", includeAdded: true);
+        TouchRoots<PurchaseOrderLine, PurchaseOrder>("PurchaseOrderId"); // 入荷の累計を変えると発注の版数も上げる(同時の取消と入荷)
         TouchRoots<Shipment, SalesOrder>("SalesOrderId", includeAdded: true, includeModified: false);
     }
 

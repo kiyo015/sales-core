@@ -38,6 +38,7 @@ public sealed class InventoryUseCases(IDbContextFactory<SalesCoreDbContext> sess
         var movements = await db.StockMovements.AsNoTracking()
             .Where(m => m.Warehouse.Code == warehouseCode && m.Product.Code == productCode)
             .OrderBy(m => m.MovedOn).ThenBy(m => m.Id)
+            // ponytail: 出荷の番号と棚卸は行ごとの相関サブクエリで引く。履歴が長い商品で遅くなったら、結合で引く形に直す(PR #41 の AIレビューの Minor 3)
             .Select(m => new
             {
                 m.MovedOn,
@@ -140,7 +141,7 @@ public sealed class InventoryUseCases(IDbContextFactory<SalesCoreDbContext> sess
             ?? throw new NotFoundException($"棚卸 {id} が無い。");
 
     private static StocktakeView View(Stocktake s) => new(
-        s.Id, s.Warehouse.Code, s.CountedOn, Stocktake.StatusText(s.Status),
+        s.Id, s.Warehouse.Code, s.CountedOn, Stocktake.StatusText(s.Status), s.Status == StocktakeStatus.InProgress,
         s.Lines.OrderBy(l => l.Product.Code, StringComparer.Ordinal)
             .Select(l => new StocktakeLineView(l.Product.Code, l.Product.Name, l.BookQuantity, l.CountedQuantity)).ToList());
 }

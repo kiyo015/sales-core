@@ -34,7 +34,7 @@ public class MigrationTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         Assert.Equal(
             new[]
             {
-                "__EFMigrationsHistory", "audit_logs", "customer_prices", "customers", "invoice_tax_summaries", "invoices", "monthly_closings", "products", "quotation_lines", "quotations", "receipt_allocations", "receipts", "receivable_balances",
+                "__EFMigrationsHistory", "audit_logs", "customer_prices", "customers", "invoice_tax_summaries", "invoices", "monthly_closings", "products", "purchase_order_lines", "purchase_orders", "quotation_lines", "quotations", "receipt_allocations", "receipts", "receivable_balances",
                 "sales_order_lines", "sales_orders",
                 "sales_record_lines", "sales_records", "shipment_lines", "shipments", "stock_movements", "stocks", "stocktake_lines", "stocktakes", "supplier_prices", "suppliers", "tax_categories", "tax_rates", "warehouses",
             },

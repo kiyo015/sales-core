@@ -77,6 +77,17 @@ public sealed class ApiPermissionMatrixTests : ApiTest
             ("POST /monthly-closings/", "/monthly-closings", new CloseMonth(0, 1)),
             ("GET /monthly-closings/next", "/monthly-closings/next", null),
         ],
+        // 段階4の API は発注から(2026-12-11。仕入先・在庫・棚卸は画面だけ)
+        ["仕入先・仕入単価・在庫・棚卸・発注・入荷・仕入・仕入先の請求書・支払・買掛金の残高の参照"] =
+        [
+            ("GET /purchase-orders/", "/purchase-orders", null),
+            ("GET /purchase-orders/{id:long}", $"/purchase-orders/{NoSuchId}", null),
+        ],
+        ["発注の登録・取消"] =
+        [
+            ("POST /purchase-orders/", "/purchase-orders", new CreatePurchaseOrder("NO-SUCH", "NO-SUCH", Day, [])),
+            ("POST /purchase-orders/{id:long}/cancel", $"/purchase-orders/{NoSuchId}/cancel", null),
+        ],
     };
 
     // 役割を問わない経路

@@ -125,6 +125,17 @@ monthlyClosings.MapGet("/", (MonthlyClosingUseCases useCases) => useCases.ListAs
 monthlyClosings.MapGet("/next", async (MonthlyClosingUseCases useCases) =>
     await useCases.NextAsync() is { } next ? Results.Ok(next) : Results.NoContent());
 monthlyClosings.MapGet("/{year:int}/{month:int}", (int year, int month, MonthlyClosingUseCases useCases) => useCases.GetAsync(year, month));
+// 発注(2026-12-11)。承認は無く、取消は入荷が1件も無い時だけ
+var purchaseOrders = app.MapGroup("/purchase-orders").WithTags("発注");
+purchaseOrders.MapPost("/", async (CreatePurchaseOrder request, PurchaseOrderUseCases useCases) =>
+{
+    var order = await useCases.CreateAsync(request);
+    return Results.Created($"/purchase-orders/{order.Id}", order);
+});
+purchaseOrders.MapGet("/", (PurchaseOrderUseCases useCases) => useCases.ListAsync());
+purchaseOrders.MapGet("/{id:long}", (long id, PurchaseOrderUseCases useCases) => useCases.GetAsync(id));
+purchaseOrders.MapPost("/{id:long}/cancel", (long id, PurchaseOrderUseCases useCases) => useCases.CancelAsync(id));
+
 app.MapGet("/receivable-balances/{billingCustomerCode}", (string billingCustomerCode, MonthlyClosingUseCases useCases) =>
     useCases.GetHistoryAsync(billingCustomerCode)).WithTags("月次締め");
 
