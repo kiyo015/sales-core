@@ -86,6 +86,38 @@ public sealed class PurchaseOrderApiTests(DatabaseFixture fixture) : ApiTest(fix
         Assert.Contains("2030-07-02", problem.Detail);
     }
 
+    // 省いた発注日を 0001-01-01 にしない(段階4の設計書「省いた入力」。入金日・見積日と同じ)。単価を明細で入れると
+    // 仕入単価で止まらないので、発注日の検査だけで止まることを確かめる(PR #43 の AIレビュー)
+    [Fact]
+    public async Task 発注日を省くと_400の理由で拒み_何も保存しない()
+    {
+        var api = await SeedAsync();
+
+        var problem = await AssertProblem(api, "/purchase-orders", HttpStatusCode.BadRequest,
+            new { SupplierCode = "S001", WarehouseCode = "W01", Lines = new[] { new { ProductCode = "P001", Quantity = 1m, UnitCost = 10m } } });
+
+        Assert.Contains("発注日を入れる", problem.Detail);
+        Assert.False(await Db.PurchaseOrders.AnyAsync());
+    }
+
+    // 有るが無効な倉庫・商品も拒む(PR #43 の AIレビュー。無いコードだけでは、無効を除く条件を外しても気づけない)
+    [Theory]
+    [InlineData("W02", "P001", "倉庫コード W02")]
+    [InlineData("W01", "P002", "商品コード P002")]
+    public async Task 無効な倉庫_商品は_400の理由で拒む(string warehouse, string product, string expected)
+    {
+        var api = await SeedAsync();
+        Db.Add(new Warehouse("W02", "第二倉庫"));
+        await Db.SaveChangesAsync();
+        await Db.Database.ExecuteSqlRawAsync("UPDATE warehouses SET is_active = false WHERE code = 'W02'; UPDATE products SET is_active = false WHERE code = 'P002'");
+
+        var problem = await AssertProblem(api, "/purchase-orders", HttpStatusCode.BadRequest,
+            new CreatePurchaseOrder("S001", warehouse, Today, [new(product, 1m, 10m)]));
+
+        Assert.Contains(expected, problem.Detail);
+        Assert.False(await Db.PurchaseOrders.AnyAsync());
+    }
+
     [Theory]
     [InlineData("S999", "W01", "P001", "仕入先コード S999")]
     [InlineData("S001", "W99", "P001", "倉庫コード W99")]

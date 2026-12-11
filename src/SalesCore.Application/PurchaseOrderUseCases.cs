@@ -18,6 +18,7 @@ public sealed class PurchaseOrderUseCases(IDbContextFactory<SalesCoreDbContext> 
     public async Task<PurchaseOrderView> CreateAsync(CreatePurchaseOrder request)
     {
         Permissions.Require(user, Operation.ManagePurchaseOrder);
+        var orderedOn = request.OrderedOn ?? throw new InvalidInputException("発注日を入れる。");
         await using var db = await sessions.CreateDbContextAsync();
         if (string.IsNullOrWhiteSpace(request.SupplierCode)) throw new InvalidInputException("仕入先を選ぶ。");
         if (string.IsNullOrWhiteSpace(request.WarehouseCode)) throw new InvalidInputException("倉庫を選ぶ。");
@@ -34,13 +35,13 @@ public sealed class PurchaseOrderUseCases(IDbContextFactory<SalesCoreDbContext> 
         {
             _ = requested ?? throw new InvalidInputException("明細が空(null)。");
             var product = await SalesOrderUseCases.ActiveProductAsync(db, requested.ProductCode);
-            var unitCost = SupplierPrice.UnitCostFor(supplier, product, request.OrderedOn, prices, requested.UnitCost)
+            var unitCost = SupplierPrice.UnitCostFor(supplier, product, orderedOn, prices, requested.UnitCost)
                 ?? throw new InvalidInputException(
-                    $"{supplier.Code} の {product.Code} に、発注日 {request.OrderedOn:yyyy-MM-dd} に有効な仕入単価が無い。明細で単価を入れる。");
+                    $"{supplier.Code} の {product.Code} に、発注日 {orderedOn:yyyy-MM-dd} に有効な仕入単価が無い。明細で単価を入れる。");
             lines.Add(new PurchaseOrderLine(product, requested.Quantity, unitCost));
         }
 
-        var order = new PurchaseOrder(supplier, warehouse, request.OrderedOn, lines, clock.Today());
+        var order = new PurchaseOrder(supplier, warehouse, orderedOn, lines, clock.Today());
         db.Add(order);
         await db.SaveChangesAsync();
         return await ReadAsync(db, order.Id);

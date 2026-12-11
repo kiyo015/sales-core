@@ -139,7 +139,10 @@ public class InventoryPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     {
         var id = await StartWithStockAsync();
         var list = Open<StocktakeList>(role);
-        list.WaitForAssertion(() => Assert.Single(list.FindAll("form")), Wait);
+        // 一覧の行が読み終わるまで待ってから詳細を開く。テストのセッションは1本の接続を分け合うので、一覧の読み込みと
+        // 詳細の読み込みが重なると詳細が読めない(欄は権限だけで先に出る。2026-12-11 の CI で落ちた)
+        list.WaitForAssertion(() => Assert.Equal(2, Rows(list, 4).Count()), Wait);
+        Assert.Single(list.FindAll("form"));
 
         var detail = Detail(id);
 
