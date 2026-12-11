@@ -14,8 +14,8 @@ public sealed record StockMovementView(DateOnly MovedOn, string Reason, decimal 
 /// <summary>棚卸の一覧の1行。</summary>
 public sealed record StocktakeSummaryView(long Id, string WarehouseCode, DateOnly CountedOn, string Status);
 
-/// <summary>棚卸。状態は 実施中・確定・中止。</summary>
-public sealed record StocktakeView(long Id, string WarehouseCode, DateOnly CountedOn, string Status, IReadOnlyList<StocktakeLineView> Lines);
+/// <summary>棚卸。状態は 実施中・確定・中止(表示用)。操作できるかは <c>IsInProgress</c> で見る(表記を変えても口が黙って消えないように。PR #41 の AIレビュー)。</summary>
+public sealed record StocktakeView(long Id, string WarehouseCode, DateOnly CountedOn, string Status, bool IsInProgress, IReadOnlyList<StocktakeLineView> Lines);
 
 /// <summary>棚卸の明細。数えた数は、まだ数えていなければ null。</summary>
 public sealed record StocktakeLineView(string ProductCode, string ProductName, decimal BookQuantity, decimal? CountedQuantity);

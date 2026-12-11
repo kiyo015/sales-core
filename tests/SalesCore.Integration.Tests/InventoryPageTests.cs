@@ -78,6 +78,23 @@ public class InventoryPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         stocks.WaitForAssertion(() => Assert.Equal(["W01 P001 ボルト 8 0 8", "W01 P002 お茶 1 0 1"], Rows(stocks, 6)), Wait);
     }
 
+    // 1行だけ「数える」を押しても、ほかの行に入れてまだ送っていない数は消えない(PR #41 の AIレビューの Minor 1)
+    [Fact]
+    public async Task 行を1つ数えても_ほかの行に入れて送っていない数は残る()
+    {
+        var id = await StartWithStockAsync();
+        var detail = Detail(id, Roles.Purchasing);
+        Type(detail, "#counted-P002", "3");
+        Type(detail, "#counted-P001", "8");
+
+        Press(detail, "#line-P001 button.count");
+
+        detail.WaitForAssertion(() => Assert.Equal(["P001 ボルト 10 8", "P002 お茶 1"], Rows(detail, 4)), Wait);
+        Assert.Equal("3", detail.Find("#counted-P002").GetAttribute("value"));
+        Press(detail, "#line-P002 button.count");
+        detail.WaitForAssertion(() => Assert.Equal(["P001 ボルト 10 8", "P002 お茶 1 3"], Rows(detail, 4)), Wait);
+    }
+
     [Fact]
     public async Task 棚卸を中止すると_状態が中止になり_操作の口が消えて_在庫は変わらない()
     {
@@ -93,12 +110,15 @@ public class InventoryPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         Assert.Equal([10m, 1m], await Db.Stocks.AsNoTracking().OrderBy(s => s.Product.Code).Select(s => s.OnHandQuantity).ToListAsync());
     }
 
-    // 参照は全員。開始・数える・確定・中止の口は営業に出さない(守りはユースケースの入口。PermissionTests)
-    [Fact]
-    public async Task 営業には棚卸が見え_始める_数える_確定_中止の口は出ない()
+    // 参照は全員。開始・数える・確定・中止の口は営業と経理に出さない(守りはユースケースの入口。PermissionTests)。
+    // 経理は PR #41 の AIレビューの Minor 5 で足した
+    [Theory]
+    [InlineData(Roles.Sales)]
+    [InlineData(Roles.Accounting)]
+    public async Task 営業と経理には棚卸が見え_始める_数える_確定_中止の口は出ない(string role)
     {
         var id = await StartWithStockAsync();
-        var list = Open<StocktakeList>(Roles.Sales);
+        var list = Open<StocktakeList>(role);
         // 新しい順。2つ目は在庫を入れた棚卸(番号はほかのテストと共有の連番なので見ない)
         list.WaitForAssertion(() => Assert.Equal([$"{id} W01 2030-04-01 実施中", "W01 2000-01-01 確定"], Rows(list, 4).Select((r, i) => i == 0 ? r : r[(r.IndexOf(' ') + 1)..])), Wait);
         Assert.Empty(list.FindAll("form"));
@@ -109,6 +129,23 @@ public class InventoryPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         Assert.Empty(detail.FindAll("button"));
         Assert.Empty(detail.FindAll("input"));
         Assert.Empty(detail.FindAll(".confirm-note"));
+    }
+
+    // 棚卸は購買と管理者(2026-12-04 本人の決定)。管理者にも口が出る(PR #41 の AIレビューの Minor 5)
+    [Theory]
+    [InlineData(Roles.Purchasing)]
+    [InlineData(Roles.Admin)]
+    public async Task 購買と管理者には_始める_数える_確定_中止の口が出る(string role)
+    {
+        var id = await StartWithStockAsync();
+        var list = Open<StocktakeList>(role);
+        list.WaitForAssertion(() => Assert.Single(list.FindAll("form")), Wait);
+
+        var detail = Detail(id);
+
+        Assert.Equal(2, detail.FindAll("button.count").Count);
+        Assert.Equal((1, 1, 1), (detail.FindAll("button.confirm").Count, detail.FindAll("button.cancel-stocktake").Count, detail.FindAll(".confirm-note").Count));
+        Assert.Single(detail.FindAll("form#add-line"));
     }
 
     // 0の行は出さない。倉庫で絞れる。行から、その商品 × 倉庫の履歴を開く

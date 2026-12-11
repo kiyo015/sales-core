@@ -308,4 +308,25 @@ public sealed class ShipmentStockTests(DatabaseFixture fixture) : ApiTest(fixtur
         Assert.Equal(stocktake.Id, history[^1].StocktakeId);
         Assert.Equal([(4m, 4m)], (await Inventory().ListMovementsAsync("W02", "P001")).Select(m => (m.Quantity, m.Balance))); // ほかの倉庫は混ざらない
     }
+
+    // 同じ日の入出庫は記録の順(PR #41 の AIレビューの Minor 2)。PostgreSQL は書き換えた行を表の後ろに置くので、
+    // 先の出庫を書き換えて、順を指定しない読み込みでは後の出庫が先に来る状態にしておく(Day54 の S6 と同じ確かめ方)
+    [Fact]
+    public async Task 同じ日の入出庫は記録の順に並び_残高もその順で足す()
+    {
+        await SeedAsync();
+        var api = Api();
+        var order = await ApprovedOrderAsync(api, new CreateSalesOrderLine("P001", 5m));
+        var first = await InstructAsync(api, order, 3m);
+        var second = await InstructAsync(api, order, 2m);
+        await Send<ShipmentView>(api, $"/shipments/{first.Id}/confirm", new ConfirmShipment(ShippedOn));
+        await Send<ShipmentView>(api, $"/shipments/{second.Id}/confirm", new ConfirmShipment(ShippedOn));
+        await Db.Database.ExecuteSqlAsync($"UPDATE stock_movements SET quantity = quantity WHERE quantity = -3");
+
+        var history = await Inventory().ListMovementsAsync("W01", "P001");
+
+        Assert.Equal(
+            [(new DateOnly(2000, 1, 1), 10m, 10m, (string?)null), (ShippedOn, -3m, 7m, first.Number), (ShippedOn, -2m, 5m, second.Number)],
+            history.Select(m => (m.MovedOn, m.Quantity, m.Balance, m.ShipmentNumber)));
+    }
 }
