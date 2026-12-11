@@ -324,9 +324,12 @@ erDiagram
 
 ## 3. 購買（段階4）
 
+発注と発注明細は 2026-12-11（Day69）に作った（マイグレーション `AddPurchaseOrders`）。承認は無く、入荷する倉庫は発注に1つ、納期は持たない（2026-12-11 本人の決定）。番号は `PO-000001` の通し番号（`purchase_order_number_seq`）。入荷の累計は発注の数量まで（`ck_purchase_order_lines_received`: 0 ≤ 入荷済み数量 ≤ 数量。Domain でも止める）。明細の税率は持たない（仕入の消費税は仕入を立てる時に決める。Day70）。
+
 ```mermaid
 erDiagram
     suppliers ||--o{ purchase_orders : "発注先"
+    warehouses ||--o{ purchase_orders : "入荷先(2026-12-11)"
     purchase_orders ||--|{ purchase_order_lines : "明細"
     purchase_orders ||--o{ goods_receipts : "分割で入荷"
     warehouses ||--o{ goods_receipts : "入荷先"
@@ -347,8 +350,8 @@ erDiagram
         bigint id PK
         varchar number UK "発注番号"
         bigint supplier_id FK
-        date ordered_on
-        date expected_on "入荷予定日"
+        bigint warehouse_id FK "入荷する倉庫(発注に1つ)"
+        date ordered_on "日本時間の今日まで"
         varchar status "発注済・一部入荷・入荷済・取消"
     }
     purchase_order_lines {
@@ -356,9 +359,8 @@ erDiagram
         bigint purchase_order_id FK
         bigint product_id FK
         numeric quantity
-        numeric received_quantity "入荷済み数量(分割入荷)"
-        numeric unit_cost "発注時点の仕入単価を写す"
-        numeric tax_rate
+        numeric received_quantity "入荷済み数量(分割入荷。数量まで)"
+        numeric unit_cost "明細で指定 → 発注日の仕入単価を写す"
     }
     goods_receipts {
         bigint id PK

@@ -92,7 +92,7 @@
     private Input addition = new();
     private string? done;
 
-    private bool CanOperate => stocktake?.Status == "実施中" && Permissions.Allows(CurrentUser, Operation.Stocktake);
+    private bool CanOperate => stocktake is { IsInProgress: true } && Permissions.Allows(CurrentUser, Operation.Stocktake);
 
     private string CountedOn => stocktake!.CountedOn.ToString("yyyy-MM-dd");
 
@@ -107,7 +107,7 @@
     private async Task CountAsync(string productCode)
     {
         if (counts[productCode] is not { } quantity) return;
-        await ChangeAsync(async () => Show(await Inventory.CountAsync(Id, new CountStocktakeLine(productCode, quantity))), $"{productCode} を数えました。");
+        await ChangeAsync(async () => Show(await Inventory.CountAsync(Id, new CountStocktakeLine(productCode, quantity)), productCode), $"{productCode} を数えました。");
     }
 
     private async Task AddAsync()
@@ -131,10 +131,14 @@
         return ok;
     }
 
-    private void Show(StocktakeView view)
+    // 欄に入れるのは、送った行と、まだ欄の無い行(最初の表示と足した行)だけ。ほかの行に入れて送っていない数を消さない(PR #41 の AIレビュー)
+    private void Show(StocktakeView view, string? sent = null)
     {
         stocktake = view;
-        foreach (var line in view.Lines) counts[line.ProductCode] = line.CountedQuantity;
+        foreach (var line in view.Lines.Where(l => l.ProductCode == sent || !counts.ContainsKey(l.ProductCode)))
+        {
+            counts[line.ProductCode] = line.CountedQuantity;
+        }
     }
 
     private sealed class Input
