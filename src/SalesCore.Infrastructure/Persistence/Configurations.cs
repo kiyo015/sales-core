@@ -252,12 +252,18 @@ internal static class Configurations
     // 入荷の累計は発注の数量まで(Domain と検査制約の二重。検査制約は Domain を通らない書き込みを止める)
     private static void PurchaseOrderLines(EntityTypeBuilder<PurchaseOrderLine> b)
     {
-        b.ToTable("purchase_order_lines", t => t.HasCheckConstraint("ck_purchase_order_lines_received",
-            "received_quantity >= 0 AND received_quantity <= quantity"));
+        b.ToTable("purchase_order_lines", t =>
+        {
+            // 0 ≤ 仕入の累計 ≤ 入荷の累計 ≤ 発注数量(合格は入荷した分だけ。不合格と取消は入荷の累計からも戻す)。
+            // 1つの誤りが1つの制約にだけ当たるように分ける
+            t.HasCheckConstraint("ck_purchase_order_lines_received", "received_quantity >= purchased_quantity AND received_quantity <= quantity");
+            t.HasCheckConstraint("ck_purchase_order_lines_purchased", "purchased_quantity >= 0");
+        });
         b.HasOne(l => l.Product).WithMany().HasForeignKey("ProductId").IsRequired();
         b.Property(l => l.Quantity).HasPrecision(QuantityPrecision, QuantityScale);
         b.Property(l => l.UnitCost).HasPrecision(UnitPricePrecision, UnitPriceScale);
         b.Property(l => l.ReceivedQuantity).HasPrecision(QuantityPrecision, QuantityScale);
+        b.Property(l => l.PurchasedQuantity).HasPrecision(QuantityPrecision, QuantityScale);
     }
 
     // 入荷(2026-12-14)。番号は GR-000001。在庫と仕入は検収で動く(仕入日は検収日。本人の決定)

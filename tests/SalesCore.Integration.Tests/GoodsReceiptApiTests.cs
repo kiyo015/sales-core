@@ -158,6 +158,28 @@ public sealed class GoodsReceiptApiTests(DatabaseFixture fixture) : ApiTest(fixt
         Assert.Equal(12m, (await Get<PurchaseRecordView>(api, $"/purchase-records/{on.PurchaseRecordId}")).Lines.Single().TaxRate);
     }
 
+    // 分割入荷の仕入の額は累計差分(業務ルール集「1.」)。仕入の累計は発注の明細に保存し、次の検収と取消で使う。
+    // お茶(33.33円)を1個ずつ2回検収 → 33・34(66.66 → 67 から 33 を引く)。2回目を取り消すと累計 2 → 1 で 33 − 67 = −34
+    [Fact]
+    public async Task 分割入荷の仕入の額は保存した累計からの差分で_取消も累計差分()
+    {
+        var api = await SeedAsync();
+        var order = await OrderAsync(api);
+
+        var first = await InspectAsync(api, await ReceiveAsync(api, order, D(6, 29), 0m, 1m), D(6, 30), 1m);
+        var second = await InspectAsync(api, await ReceiveAsync(api, order, D(6, 29), 0m, 1m), D(6, 30), 1m);
+        var reversal = await Send<PurchaseRecordView>(api, $"/purchase-records/{second.PurchaseRecordId}/cancel", expected: HttpStatusCode.Created);
+
+        Assert.Equal(
+            [33m, 34m, -34m],
+            [
+                (await Get<PurchaseRecordView>(api, $"/purchase-records/{first.PurchaseRecordId}")).Amount,
+                (await Get<PurchaseRecordView>(api, $"/purchase-records/{second.PurchaseRecordId}")).Amount,
+                reversal.Amount,
+            ]);
+        Assert.Equal(1m, await Db.Set<PurchaseOrderLine>().AsNoTracking().Where(l => l.Product.Code == "P002").Select(l => l.PurchasedQuantity).SingleAsync());
+    }
+
     [Fact]
     public async Task 取消で実在庫が足りなければ_409で何も変えない()
     {

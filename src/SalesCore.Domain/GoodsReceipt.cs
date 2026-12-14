@@ -78,11 +78,12 @@ public sealed class GoodsReceipt
         {
             line.EnsureCanAccept(accepted[line]);
         }
-        var recordLines = _lines.Where(line => accepted[line] > 0m)
-            .Select(line => PurchaseRecordLine.Of(line, accepted[line], taxRates.TryGetValue(line.OrderLine.Product, out var rate)
+        var rates = _lines.Where(line => accepted[line] > 0m).ToDictionary(line => line, line =>
+            taxRates.TryGetValue(line.OrderLine.Product, out var rate)
                 ? rate
-                : throw new InvalidOperationException($"{line.OrderLine.Product.Code} の税率を渡していない。")))
-            .ToList();
+                : throw new InvalidOperationException($"{line.OrderLine.Product.Code} の税率を渡していない。"));
+        // ここから変える(上で全行を確かめ終えたので、途中で止まらない)
+        var recordLines = rates.Select(pair => PurchaseRecordLine.Of(pair.Key, accepted[pair.Key], pair.Value)).ToList();
 
         foreach (var line in _lines)
         {
@@ -196,7 +197,7 @@ public sealed class PurchaseRecord
         {
             throw new BusinessRuleException($"仕入 {Id} は取り消し済み。");
         }
-        var reversal = new PurchaseRecord(GoodsReceipt, today, _lines.Select(line => line.Negate()).ToList(), reverses: this);
+        var reversal = new PurchaseRecord(GoodsReceipt, today, _lines.Select(line => line.Reverse()).ToList(), reverses: this);
         foreach (var line in _lines)
         {
             GoodsReceipt.PurchaseOrder.Return(line.GoodsReceiptLine.OrderLine, line.Quantity);
@@ -225,7 +226,10 @@ public sealed class PurchaseRecord
     }
 }
 
-/// <summary>仕入明細。単価は発注明細の単価、税率は検収日の税率を写す。金額は単価 × 数量を四捨五入(赤伝は負)。</summary>
+/// <summary>
+/// 仕入明細。単価は発注明細の単価、税率は検収日の税率を写す。
+/// 金額は発注明細の仕入の累計で決める累計差分(業務ルール集「1.」。赤伝は負で、元の仕入と1円違うことがある)。
+/// </summary>
 public sealed class PurchaseRecordLine
 {
     private PurchaseRecordLine()
@@ -244,9 +248,9 @@ public sealed class PurchaseRecordLine
     }
 
     internal static PurchaseRecordLine Of(GoodsReceiptLine receiptLine, decimal quantity, TaxRate taxRate) =>
-        new(receiptLine, receiptLine.OrderLine.Product, quantity, receiptLine.OrderLine.UnitCost, taxRate, Money.Round(receiptLine.OrderLine.UnitCost * quantity));
+        new(receiptLine, receiptLine.OrderLine.Product, quantity, receiptLine.OrderLine.UnitCost, taxRate, receiptLine.OrderLine.Purchase(quantity));
 
-    internal PurchaseRecordLine Negate() => new(GoodsReceiptLine, Product, -Quantity, UnitCost, TaxRate, -Amount);
+    internal PurchaseRecordLine Reverse() => new(GoodsReceiptLine, Product, -Quantity, UnitCost, TaxRate, GoodsReceiptLine.OrderLine.Purchase(-Quantity));
 
     public long Id { get; private set; }
 

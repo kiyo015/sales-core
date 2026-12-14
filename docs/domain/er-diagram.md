@@ -360,7 +360,8 @@ erDiagram
         bigint purchase_order_id FK
         bigint product_id FK
         numeric quantity
-        numeric received_quantity "入荷済み数量(分割入荷。数量まで)"
+        numeric received_quantity "入荷済み数量(分割入荷。仕入の累計から数量まで)"
+        numeric purchased_quantity "仕入の数量の累計(合格 − 取り消した仕入。0以上。金額の累計差分に使う)"
         numeric unit_cost "明細で指定 → 発注日の仕入単価を写す"
     }
     goods_receipts {

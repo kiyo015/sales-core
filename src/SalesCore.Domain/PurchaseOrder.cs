@@ -184,6 +184,9 @@ public sealed class PurchaseOrderLine
     /// <summary>入荷した数量の累計(分割入荷)。発注数量まで(Domain と DB の検査制約 ck_purchase_order_lines_received)。</summary>
     public decimal ReceivedQuantity { get; private set; }
 
+    /// <summary>仕入の数量の累計(検収の合格 − 取り消した仕入)。仕入の額の累計差分に使う(業務ルール集「1.」)。</summary>
+    public decimal PurchasedQuantity { get; private set; }
+
     /// <summary>まだ入荷していない数量。</summary>
     public decimal RemainingQuantity => Quantity - ReceivedQuantity;
 
@@ -204,6 +207,19 @@ public sealed class PurchaseOrderLine
         EnsureCanReceive(quantity);
         ReceivedQuantity += quantity;
     }
+
+    /// <summary>
+    /// 仕入の累計を動かし、仕入の額を累計差分で返す(取消は負の数)。
+    /// 33.33円 × 1個を3回仕入れても 33・34・33 で、一括の 100円と合う(1回ごとに丸めると 99円)。
+    /// </summary>
+    internal Money Purchase(decimal quantity)
+    {
+        var before = PurchasedAmount;
+        PurchasedQuantity += quantity;
+        return PurchasedAmount - before;
+    }
+
+    private Money PurchasedAmount => Money.Round(UnitCost * PurchasedQuantity);
 
     internal void Return(decimal quantity)
     {

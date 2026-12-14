@@ -224,6 +224,26 @@ public class GoodsReceiptTests
         Assert.Equal((6m, 0m, PurchaseOrderStatus.PartiallyReceived), (order.Lines[0].ReceivedQuantity, order.Lines[1].ReceivedQuantity, order.Status));
     }
 
+    // 分割入荷の仕入の額は累計差分(業務ルール集「1.」。仕入の累計 × 発注明細の単価を丸めた額の差)。
+    // 33.33円 × 1個を3回検収すると 33・34・33 で、一括の 100円と合う(1回ごとに丸めると 99円)。
+    // 赤伝も累計差分なので、元の仕入と1円違うことがある。全部取り消せば、仕入の合計は 0 に戻る
+    [Fact]
+    public void 分割入荷の仕入の額は累計差分で_1個ずつ3回でも一括と同じ_取消も累計差分()
+    {
+        var order = Order();
+        var records = Enumerable.Range(0, 3)
+            .Select(_ => Inspect(order.Receive(Today, [new(order.Lines[1], 1m)], Today), 1m)!)
+            .ToList();
+        Assert.Equal([33m, 34m, 33m], records.Select(r => r.Amount.Yen)); // 33.33 → 33、66.66 → 67、99.99 → 100
+
+        var middle = records[1].Cancel(Today);
+        Assert.Equal(-33m, middle.Amount.Yen); // 累計 3 → 2: 67 − 100。元の仕入の 34 とは1円違う
+        var reversals = new[] { middle, records[0].Cancel(Today), records[2].Cancel(Today) };
+
+        Assert.Equal(0m, records.Concat(reversals).Sum(r => r.Amount.Yen));
+        Assert.Equal(0m, order.Lines[1].PurchasedQuantity);
+    }
+
     [Fact]
     public void 赤伝と_取り消した仕入は_取り消せない()
     {

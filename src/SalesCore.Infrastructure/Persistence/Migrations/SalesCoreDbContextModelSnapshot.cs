@@ -754,6 +754,11 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("purchase_order_id");
 
+                    b.Property<decimal>("PurchasedQuantity")
+                        .HasPrecision(15, 3)
+                        .HasColumnType("numeric(15,3)")
+                        .HasColumnName("purchased_quantity");
+
                     b.Property<decimal>("Quantity")
                         .HasPrecision(15, 3)
                         .HasColumnType("numeric(15,3)")
@@ -793,7 +798,9 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
 
                     b.ToTable("purchase_order_lines", null, t =>
                         {
-                            t.HasCheckConstraint("ck_purchase_order_lines_received", "received_quantity >= 0 AND received_quantity <= quantity");
+                            t.HasCheckConstraint("ck_purchase_order_lines_purchased", "purchased_quantity >= 0");
+
+                            t.HasCheckConstraint("ck_purchase_order_lines_received", "received_quantity >= purchased_quantity AND received_quantity <= quantity");
                         });
                 });
 
