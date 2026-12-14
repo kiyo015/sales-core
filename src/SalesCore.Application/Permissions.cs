@@ -29,6 +29,8 @@ public enum Operation
     ManageSupplier,
     Stocktake,
     ManagePurchaseOrder,
+    ReceiveGoods,
+    CancelPurchase,
 }
 
 /// <summary>ログインしていない利用者の操作(API は 401)。</summary>
@@ -90,6 +92,10 @@ public static class Permissions
         [Operation.Stocktake] = [Roles.Purchasing, Roles.Admin],
         // 発注の登録・取消(2026-12-03 本人の決定。発注・入荷・検収は購買)。承認は無い(2026-12-11 本人の決定)
         [Operation.ManagePurchaseOrder] = [Roles.Purchasing, Roles.Admin],
+        // 入荷・検収(2026-12-03 本人の決定。発注・入荷・検収は購買)
+        [Operation.ReceiveGoods] = [Roles.Purchasing, Roles.Admin],
+        // 仕入の取消(2026-12-14 本人の決定。入荷・検収と同じ。検収した人が自分の誤りを直せる)
+        [Operation.CancelPurchase] = [Roles.Purchasing, Roles.Admin],
     };
 
     // 表に無い操作は管理者だけ(書き忘れた時に、拒む側に倒す。業務ルール集「役割」)

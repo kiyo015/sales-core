@@ -80,7 +80,7 @@ erDiagram
     products ||--o{ stock_movements : "入出庫"
     warehouses ||--o{ stock_movements : "入出庫"
     shipments ||--o{ stock_movements : "出庫を起こす"
-    goods_receipts ||--o{ stock_movements : "入庫を起こす"
+    purchase_records ||--o{ stock_movements : "検収の入庫・赤伝の出庫(2026-12-14)"
 ```
 
 ---
@@ -324,7 +324,9 @@ erDiagram
 
 ## 3. 購買（段階4）
 
-発注と発注明細は 2026-12-11（Day69）に作った（マイグレーション `AddPurchaseOrders`）。承認は無く、入荷する倉庫は発注に1つ、納期は持たない（2026-12-11 本人の決定）。番号は `PO-000001` の通し番号（`purchase_order_number_seq`）。入荷の累計は発注の数量まで（`ck_purchase_order_lines_received`: 0 ≤ 入荷済み数量 ≤ 数量。Domain でも止める）。明細の税率は持たない（仕入の消費税は仕入を立てる時に決める。Day70）。
+発注と発注明細は 2026-12-11（Day69）に作った（マイグレーション `AddPurchaseOrders`）。承認は無く、入荷する倉庫は発注に1つ、納期は持たない（2026-12-11 本人の決定）。番号は `PO-000001` の通し番号（`purchase_order_number_seq`）。入荷の累計は発注の数量まで（`ck_purchase_order_lines_received`: 0 ≤ 入荷済み数量 ≤ 数量。Domain でも止める）。明細の税率は持たない（仕入の明細に検収日の税率を写す）。
+
+入荷・検収と仕入は 2026-12-14（Day70）に作った（マイグレーション `AddGoodsReceiptsAndPurchaseRecords`）。入荷の倉庫は発注の倉庫なので、入荷に倉庫の列は持たない。入荷の取消は作らない。仕入日は検収日で、仕入の明細は入荷明細と商品を指す。取消は赤伝（`reverses_id` は一意。元の仕入に `is_cancelled`）。番号は `GR-000001`・`PU-000001`。合格の数は 0 以上・入荷数以下（`ck_goods_receipt_lines_quantity`）。
 
 ```mermaid
 erDiagram
@@ -332,7 +334,6 @@ erDiagram
     warehouses ||--o{ purchase_orders : "入荷先(2026-12-11)"
     purchase_orders ||--|{ purchase_order_lines : "明細"
     purchase_orders ||--o{ goods_receipts : "分割で入荷"
-    warehouses ||--o{ goods_receipts : "入荷先"
     goods_receipts ||--|{ goods_receipt_lines : "明細"
     purchase_order_lines ||--o{ goods_receipt_lines : "分割で複数回"
     goods_receipts ||--o{ purchase_records : "検収で仕入計上"
@@ -359,40 +360,43 @@ erDiagram
         bigint purchase_order_id FK
         bigint product_id FK
         numeric quantity
-        numeric received_quantity "入荷済み数量(分割入荷。数量まで)"
+        numeric received_quantity "入荷済み数量(分割入荷。仕入の累計から数量まで)"
+        numeric purchased_quantity "仕入の数量の累計(合格 − 取り消した仕入。0以上。金額の累計差分に使う)"
         numeric unit_cost "明細で指定 → 発注日の仕入単価を写す"
     }
     goods_receipts {
         bigint id PK
-        varchar number UK "入荷番号"
-        bigint purchase_order_id FK
-        bigint warehouse_id FK
-        date received_on
-        varchar status "入荷・検収済・取消"
+        varchar number UK "入荷番号 GR-000001"
+        bigint purchase_order_id FK "倉庫は発注の倉庫"
+        date received_on "発注日から日本時間の今日まで"
+        date inspected_on "検収日(=仕入日)。検収するまで NULL"
+        varchar status "入荷(検収待ち)・検収済"
     }
     goods_receipt_lines {
         bigint id PK
         bigint goods_receipt_id FK
         bigint purchase_order_line_id FK
         numeric quantity "入荷数"
-        numeric accepted_quantity "検収で合格した数"
+        numeric accepted_quantity "検収で合格した数。検収するまで NULL。不合格は発注の残りに戻す"
     }
     purchase_records {
         bigint id PK
-        varchar number UK "仕入番号"
+        varchar number UK "仕入番号 PU-000001"
         bigint goods_receipt_id FK
-        bigint supplier_id FK
-        bigint reverses_id FK "赤伝のとき元の仕入"
-        date recorded_on "仕入日"
+        bigint supplier_id FK "発注の仕入先"
+        bigint reverses_id FK "赤伝のとき元の仕入(一意)"
+        date recorded_on "仕入日(検収日。赤伝は取り消した日)"
+        boolean is_cancelled "赤伝で打ち消された"
     }
     purchase_record_lines {
         bigint id PK
         bigint purchase_record_id FK
         bigint goods_receipt_line_id FK
-        numeric quantity
-        numeric unit_cost
-        numeric tax_rate
-        numeric amount
+        bigint product_id FK
+        numeric quantity "赤伝は負"
+        numeric unit_cost "発注明細の単価"
+        numeric tax_rate "検収日の税率"
+        numeric amount "税抜。発注明細の仕入の累計で決める累計差分(赤伝は負)"
     }
     supplier_invoices {
         bigint id PK
@@ -451,6 +455,7 @@ erDiagram
     products ||--o{ stocktake_lines : "数える商品"
     stocktake_lines |o--o| stock_movements : "差の調整"
     shipment_lines |o--o| stock_movements : "出荷の確定の出庫"
+    purchase_record_lines |o--o| stock_movements : "仕入の入庫・赤伝の出庫"
 
     warehouses {
         bigint id PK
@@ -470,9 +475,9 @@ erDiagram
         bigint product_id FK
         bigint warehouse_id FK
         numeric quantity "入庫は正、出庫は負。0にしない(検査制約)"
-        varchar reason "入荷・出荷・棚卸調整(2026-12-09 は出荷と棚卸調整)"
+        varchar reason "棚卸の調整・出荷・仕入・仕入の取消"
         bigint shipment_line_id FK "出荷の確定によるとき"
-        bigint goods_receipt_line_id FK "入荷によるとき(Day70 に足す)"
+        bigint purchase_record_line_id FK "仕入(検収)・赤伝によるとき(2026-12-14)"
         bigint stocktake_line_id FK "棚卸調整によるとき"
         date moved_on "入出庫の日(出荷は出荷日、棚卸調整は棚卸日)"
     }

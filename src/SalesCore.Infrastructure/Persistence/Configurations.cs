@@ -23,7 +23,8 @@ internal static class Configurations
     // 番号を振るシーケンス(受注・出荷・売上・請求書)。番号の形は SO-000001
     private const string SalesOrderNumbers = "sales_order_number_seq", ShipmentNumbers = "shipment_number_seq", SalesRecordNumbers = "sales_record_number_seq";
     private const string InvoiceNumbers = "invoice_number_seq", QuotationNumbers = "quotation_number_seq", ReceiptNumbers = "receipt_number_seq";
-    private const string PurchaseOrderNumbers = "purchase_order_number_seq";
+    private const string PurchaseOrderNumbers = "purchase_order_number_seq", GoodsReceiptNumbers = "goods_receipt_number_seq";
+    private const string PurchaseRecordNumbers = "purchase_record_number_seq";
 
     public static void Apply(ModelBuilder modelBuilder)
     {
@@ -46,7 +47,7 @@ internal static class Configurations
     private static void ApplyTables(ModelBuilder modelBuilder)
     {
         // 上限は6桁。lpad は桁を超えると切り詰めて番号が重なるので、その前にシーケンスの側で止める
-        foreach (var sequence in new[] { SalesOrderNumbers, ShipmentNumbers, SalesRecordNumbers, InvoiceNumbers, QuotationNumbers, ReceiptNumbers, PurchaseOrderNumbers })
+        foreach (var sequence in new[] { SalesOrderNumbers, ShipmentNumbers, SalesRecordNumbers, InvoiceNumbers, QuotationNumbers, ReceiptNumbers, PurchaseOrderNumbers, GoodsReceiptNumbers, PurchaseRecordNumbers })
         {
             modelBuilder.HasSequence<long>(sequence).HasMax(999999);
         }
@@ -64,6 +65,10 @@ internal static class Configurations
         StocktakeLines(modelBuilder.Entity<StocktakeLine>());
         PurchaseOrders(modelBuilder.Entity<PurchaseOrder>());
         PurchaseOrderLines(modelBuilder.Entity<PurchaseOrderLine>());
+        GoodsReceipts(modelBuilder.Entity<GoodsReceipt>());
+        GoodsReceiptLines(modelBuilder.Entity<GoodsReceiptLine>());
+        PurchaseRecords(modelBuilder.Entity<PurchaseRecord>());
+        PurchaseRecordLines(modelBuilder.Entity<PurchaseRecordLine>());
         Quotations(modelBuilder.Entity<Quotation>());
         QuotationLines(modelBuilder.Entity<QuotationLine>());
         SalesOrders(modelBuilder.Entity<SalesOrder>());
@@ -191,6 +196,7 @@ internal static class Configurations
         b.HasOne(m => m.Warehouse).WithMany().HasForeignKey("WarehouseId").IsRequired();
         b.HasOne(m => m.StocktakeLine).WithMany().HasForeignKey("StocktakeLineId"); // 棚卸の調整の時だけ
         b.HasOne(m => m.ShipmentLine).WithMany().HasForeignKey("ShipmentLineId"); // 出荷の確定の時だけ
+        b.HasOne(m => m.PurchaseRecordLine).WithMany().HasForeignKey("PurchaseRecordLineId"); // 仕入の入庫・赤伝の出庫の時だけ(2026-12-14)
         b.Property(m => m.Quantity).HasPrecision(QuantityPrecision, QuantityScale);
         b.Property(m => m.Reason).HasConversion<string>().HasMaxLength(30);
     }
@@ -246,12 +252,58 @@ internal static class Configurations
     // 入荷の累計は発注の数量まで(Domain と検査制約の二重。検査制約は Domain を通らない書き込みを止める)
     private static void PurchaseOrderLines(EntityTypeBuilder<PurchaseOrderLine> b)
     {
-        b.ToTable("purchase_order_lines", t => t.HasCheckConstraint("ck_purchase_order_lines_received",
-            "received_quantity >= 0 AND received_quantity <= quantity"));
+        b.ToTable("purchase_order_lines", t =>
+        {
+            // 0 ≤ 仕入の累計 ≤ 入荷の累計 ≤ 発注数量(合格は入荷した分だけ。不合格と取消は入荷の累計からも戻す)。
+            // 1つの誤りが1つの制約にだけ当たるように分ける
+            t.HasCheckConstraint("ck_purchase_order_lines_received", "received_quantity >= purchased_quantity AND received_quantity <= quantity");
+            t.HasCheckConstraint("ck_purchase_order_lines_purchased", "purchased_quantity >= 0");
+        });
         b.HasOne(l => l.Product).WithMany().HasForeignKey("ProductId").IsRequired();
         b.Property(l => l.Quantity).HasPrecision(QuantityPrecision, QuantityScale);
         b.Property(l => l.UnitCost).HasPrecision(UnitPricePrecision, UnitPriceScale);
         b.Property(l => l.ReceivedQuantity).HasPrecision(QuantityPrecision, QuantityScale);
+        b.Property(l => l.PurchasedQuantity).HasPrecision(QuantityPrecision, QuantityScale);
+    }
+
+    // 入荷(2026-12-14)。番号は GR-000001。在庫と仕入は検収で動く(仕入日は検収日。本人の決定)
+    private static void GoodsReceipts(EntityTypeBuilder<GoodsReceipt> b)
+    {
+        b.ToTable("goods_receipts");
+        Number(b, "GR", GoodsReceiptNumbers);
+        b.HasOne(r => r.PurchaseOrder).WithMany().HasForeignKey("PurchaseOrderId").IsRequired();
+        b.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
+        b.HasMany(r => r.Lines).WithOne().HasForeignKey("GoodsReceiptId").IsRequired();
+    }
+
+    // 合格の数は0以上・入荷数以下(Domain と検査制約の二重。検査制約は Domain を通らない書き込みを止める)
+    private static void GoodsReceiptLines(EntityTypeBuilder<GoodsReceiptLine> b)
+    {
+        b.ToTable("goods_receipt_lines", t => t.HasCheckConstraint("ck_goods_receipt_lines_quantity",
+            "quantity > 0 AND (accepted_quantity IS NULL OR accepted_quantity BETWEEN 0 AND quantity)"));
+        b.HasOne(l => l.OrderLine).WithMany().HasForeignKey("PurchaseOrderLineId").IsRequired();
+        b.Property(l => l.Quantity).HasPrecision(QuantityPrecision, QuantityScale);
+        b.Property(l => l.AcceptedQuantity).HasPrecision(QuantityPrecision, QuantityScale);
+    }
+
+    // 仕入(2026-12-14)。番号は PU-000001。取消は赤黒で、赤伝は元の仕入を1つだけ指す(一意インデックス。入金の取消と同じ)
+    private static void PurchaseRecords(EntityTypeBuilder<PurchaseRecord> b)
+    {
+        b.ToTable("purchase_records");
+        Number(b, "PU", PurchaseRecordNumbers);
+        b.HasOne(r => r.GoodsReceipt).WithMany().HasForeignKey("GoodsReceiptId").IsRequired();
+        b.HasOne(r => r.Supplier).WithMany().HasForeignKey("SupplierId").IsRequired();
+        b.HasOne(r => r.Reverses).WithOne().HasForeignKey<PurchaseRecord>(r => r.ReversesId);
+        b.HasMany(r => r.Lines).WithOne().HasForeignKey("PurchaseRecordId").IsRequired();
+    }
+
+    private static void PurchaseRecordLines(EntityTypeBuilder<PurchaseRecordLine> b)
+    {
+        b.ToTable("purchase_record_lines");
+        b.HasOne(l => l.GoodsReceiptLine).WithMany().HasForeignKey("GoodsReceiptLineId").IsRequired();
+        b.HasOne(l => l.Product).WithMany().HasForeignKey("ProductId").IsRequired();
+        b.Property(l => l.Quantity).HasPrecision(QuantityPrecision, QuantityScale);
+        b.Property(l => l.UnitCost).HasPrecision(UnitPricePrecision, UnitPriceScale);
     }
 
     private static void SalesOrders(EntityTypeBuilder<SalesOrder> b)

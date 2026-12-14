@@ -149,15 +149,13 @@ public sealed class PurchaseOrderApiTests(DatabaseFixture fixture) : ApiTest(fix
         Assert.Contains("Cancelled", problem.Detail);
     }
 
-    // 入荷の操作は Day70。ここでは Domain の入荷の累計を直接保存して、一部入荷の発注を作る
+    // 入荷は Day70 の API で入れる(入荷・検収の決まりは GoodsReceiptApiTests)
     [Fact]
     public async Task 一部入荷の発注は取り消せず_409で拒む()
     {
         var api = await SeedAsync();
         var created = await Order(api, Today, new CreatePurchaseOrderLine("P001", 10m));
-        var order = await Db.PurchaseOrders.Include(o => o.Lines).ThenInclude(l => l.Product).SingleAsync(o => o.Id == created.Id);
-        order.Receive([new(order.Lines[0], 4m)]);
-        await Db.SaveChangesAsync();
+        await Send<GoodsReceiptView>(api, $"/purchase-orders/{created.Id}/receipts", new ReceiveGoods(Today, [new(created.Lines[0].Id, 4m)]), HttpStatusCode.Created);
 
         var problem = await AssertProblem(api, $"/purchase-orders/{created.Id}/cancel", HttpStatusCode.Conflict);
 
@@ -191,6 +189,23 @@ public sealed class PurchaseOrderApiTests(DatabaseFixture fixture) : ApiTest(fix
         Assert.Equal(("23514", "ck_purchase_order_lines_received"), (error.SqlState, error.ConstraintName));
     }
 
+    // 0 ≤ 仕入の累計 ≤ 入荷の累計(入荷 3 の明細)。仕入の累計は累計差分に使う(Day70)
+    [Theory]
+    [InlineData(-1, "ck_purchase_order_lines_purchased")]
+    [InlineData(3.001, "ck_purchase_order_lines_received")]
+    public async Task 仕入の累計を負に_または入荷の累計より多くする書き込みは_検査制約が止める(decimal purchased, string constraint)
+    {
+        var api = await SeedAsync();
+        var order = await Order(api, Today, new CreatePurchaseOrderLine("P001", 10m));
+        var lineId = order.Lines[0].Id;
+        await Db.Database.ExecuteSqlAsync($"UPDATE purchase_order_lines SET received_quantity = 3 WHERE id = {lineId}");
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            Db.Database.ExecuteSqlAsync($"UPDATE purchase_order_lines SET purchased_quantity = {purchased} WHERE id = {lineId}"));
+
+        Assert.Equal(("23514", constraint), (error.SqlState, error.ConstraintName));
+    }
+
     // 入荷の累計を変えると発注の版数も上がる。古い発注を読んだまま取り消すと、入荷と同時の取消は後の方が止まる
     [Fact]
     public async Task 入荷と同時の取消は_後の方が版数で止まる()
@@ -199,9 +214,7 @@ public sealed class PurchaseOrderApiTests(DatabaseFixture fixture) : ApiTest(fix
         var created = await Order(api, Today, new CreatePurchaseOrderLine("P001", 10m));
         await using var stale = CreateAnotherSession();
         var staleOrder = await stale.PurchaseOrders.Include(o => o.Lines).SingleAsync(o => o.Id == created.Id);
-        var order = await Db.PurchaseOrders.Include(o => o.Lines).ThenInclude(l => l.Product).SingleAsync(o => o.Id == created.Id);
-        order.Receive([new(order.Lines[0], 4m)]);
-        await Db.SaveChangesAsync();
+        await Send<GoodsReceiptView>(api, $"/purchase-orders/{created.Id}/receipts", new ReceiveGoods(Today, [new(created.Lines[0].Id, 4m)]), HttpStatusCode.Created);
 
         staleOrder.Cancel(); // 古い発注は、まだ発注済に見える
 

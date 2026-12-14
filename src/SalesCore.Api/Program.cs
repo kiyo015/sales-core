@@ -135,6 +135,24 @@ purchaseOrders.MapPost("/", async (CreatePurchaseOrder request, PurchaseOrderUse
 purchaseOrders.MapGet("/", (PurchaseOrderUseCases useCases) => useCases.ListAsync());
 purchaseOrders.MapGet("/{id:long}", (long id, PurchaseOrderUseCases useCases) => useCases.GetAsync(id));
 purchaseOrders.MapPost("/{id:long}/cancel", (long id, PurchaseOrderUseCases useCases) => useCases.CancelAsync(id));
+purchaseOrders.MapPost("/{id:long}/receipts", async (long id, ReceiveGoods request, PurchaseOrderUseCases useCases) =>
+{
+    var receipt = await useCases.ReceiveAsync(id, request);
+    return Results.Created($"/goods-receipts/{receipt.Id}", receipt);
+});
+purchaseOrders.MapGet("/{id:long}/receipts", (long id, PurchaseOrderUseCases useCases) => useCases.ListReceiptsAsync(id));
+
+var goodsReceipts = app.MapGroup("/goods-receipts").WithTags("入荷・検収");
+goodsReceipts.MapGet("/{id:long}", (long id, PurchaseOrderUseCases useCases) => useCases.GetReceiptAsync(id));
+goodsReceipts.MapPost("/{id:long}/inspect", (long id, InspectGoods request, PurchaseOrderUseCases useCases) => useCases.InspectAsync(id, request));
+
+var purchaseRecords = app.MapGroup("/purchase-records").WithTags("仕入");
+purchaseRecords.MapGet("/{id:long}", (long id, PurchaseOrderUseCases useCases) => useCases.GetPurchaseRecordAsync(id));
+purchaseRecords.MapPost("/{id:long}/cancel", async (long id, PurchaseOrderUseCases useCases) =>
+{
+    var reversal = await useCases.CancelPurchaseRecordAsync(id);
+    return Results.Created($"/purchase-records/{reversal.Id}", reversal);
+});
 
 app.MapGet("/receivable-balances/{billingCustomerCode}", (string billingCustomerCode, MonthlyClosingUseCases useCases) =>
     useCases.GetHistoryAsync(billingCustomerCode)).WithTags("月次締め");

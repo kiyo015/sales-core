@@ -259,11 +259,7 @@ public sealed class SalesOrderUseCases(IDbContextFactory<SalesCoreDbContext> ses
         if (request.ShippedOn > today) throw new InvalidInputException($"出荷日 {request.ShippedOn:yyyy-MM-dd} は、今日({today:yyyy-MM-dd})より先にできない。");
 
         var warehouse = await WarehouseOfAsync(db, shipment);
-        var stocktakes = await db.Stocktakes.Include(s => s.Warehouse)
-            .Where(s => s.Warehouse.Id == warehouse.Id && s.Status != StocktakeStatus.Cancelled)
-            .OrderByDescending(s => s.Status == StocktakeStatus.InProgress).ThenByDescending(s => s.CountedOn)
-            .Take(2).ToListAsync(); // 実施中(倉庫ごとに1つ)と、最後に確定した棚卸
-        Stocktake.EnsureCanMove(warehouse, stocktakes, request.ShippedOn, "出荷日");
+        Stocktake.EnsureCanMove(warehouse, await StocktakesAsync(db, warehouse), request.ShippedOn, "出荷日");
 
         var record = shipment.Confirm(request.ShippedOn);
         var products = await ProductsOfAsync(db, shipment);
@@ -316,6 +312,13 @@ public sealed class SalesOrderUseCases(IDbContextFactory<SalesCoreDbContext> ses
         var id = db.Entry(shipment).Property<long>("WarehouseId").CurrentValue;
         return await db.Warehouses.SingleAsync(w => w.Id == id);
     }
+
+    // 実施中(倉庫ごとに1つ)と、最後に確定した棚卸。在庫を動かす操作(出荷の確定・検収・仕入の取消)が Stocktake.EnsureCanMove に渡す
+    internal static async Task<List<Stocktake>> StocktakesAsync(SalesCoreDbContext db, Warehouse warehouse) =>
+        await db.Stocktakes.Include(s => s.Warehouse)
+            .Where(s => s.Warehouse.Id == warehouse.Id && s.Status != StocktakeStatus.Cancelled)
+            .OrderByDescending(s => s.Status == StocktakeStatus.InProgress).ThenByDescending(s => s.CountedOn)
+            .Take(2).ToListAsync();
 
     private static async Task<SalesOrder> LoadOrderAsync(SalesCoreDbContext db, long id) =>
         await db.SalesOrders.Include(o => o.Lines).SingleOrDefaultAsync(o => o.Id == id)

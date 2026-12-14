@@ -68,6 +68,8 @@ public sealed class InventoryUseCases(IDbContextFactory<SalesCoreDbContext> sess
     {
         StockMovementReason.StocktakeAdjustment => "棚卸の調整",
         StockMovementReason.Shipment => "出荷",
+        StockMovementReason.Purchase => "仕入",
+        StockMovementReason.PurchaseCancellation => "仕入の取消",
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "入出庫の理由の表記が無い。理由を足したら、ここにも足す。"),
     };
 
