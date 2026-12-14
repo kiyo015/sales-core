@@ -77,9 +77,9 @@ public class GoodsReceiptTests
         Assert.Equal(PurchaseOrderStatus.Received, order.Status);
     }
 
-    // 単価は発注明細の単価、税率は検収日の税率を写す(明細ごとに四捨五入。消費税は仕入先の請求書で丸める。2026-12-14 本人の決定)
+    // 単価は発注明細の単価、税率は検収日の税率を写す(金額は累計差分。累計0からの1回目なので単価 × 数量の四捨五入と同じ。消費税は仕入先の請求書で丸める。2026-12-14 本人の決定)
     [Fact]
-    public void 仕入の明細は_発注の単価と検収日の税率を写し_合格の数の金額を明細ごとに四捨五入する()
+    public void 仕入の明細は_発注の単価と検収日の税率を写し_合格の数の金額を累計差分で決める()
     {
         var (_, receipt) = Received(bolt: 10m, nut: 3m);
 

@@ -35,7 +35,7 @@ public sealed record OperationError(int Status, string Message)
         ["IX_purchase_orders_number"] = "発注番号",
         ["IX_goods_receipts_number"] = "入荷番号",
         ["IX_purchase_records_number"] = "仕入番号",
-        ["IX_purchase_records_reverses_id"] = "同じ仕入の取消", // 同時に2人が取り消した時(版数が先に止める)
+        ["IX_purchase_records_reverses_id"] = "同じ仕入の取消", // 同時に2人が取り消した時(版数より先にこちらが止める)
         ["IX_receipts_reverses_id"] = "同じ入金の取消", // 同時に2人が取り消した時(2026-11-20)
         ["IX_monthly_closings_month"] = "同じ月の月次締め", // 月次締めどうしは表のロックで1つずつだが、念のため(2026-11-26)
         ["IX_receivable_balances_monthly_closing_id_billing_customer_id"] = "1回の月次締めの同じ請求先の残高",

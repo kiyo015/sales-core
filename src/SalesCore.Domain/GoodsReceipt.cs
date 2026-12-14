@@ -152,7 +152,7 @@ public sealed class PurchaseRecord
     internal PurchaseRecord(GoodsReceipt receipt, DateOnly recordedOn, List<PurchaseRecordLine> lines, PurchaseRecord? reverses)
     {
         GoodsReceipt = receipt;
-        Supplier = receipt.PurchaseOrder.Supplier;
+        Supplier = reverses?.Supplier ?? receipt.PurchaseOrder.Supplier; // 赤伝は元の仕入の仕入先(読み込んだもの)
         RecordedOn = recordedOn;
         _lines = lines;
         Reverses = reverses;

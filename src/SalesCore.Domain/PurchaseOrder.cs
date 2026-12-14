@@ -19,7 +19,7 @@ public enum PurchaseOrderStatus
 /// <summary>状態ごとにできる操作。発注の操作と、画面がボタンを出すか(Day71)の両方がこれを見る。</summary>
 public static class PurchaseOrderStatusRules
 {
-    /// <summary>取り消せるのは発注済だけ(入荷が1件も無い時。2026-12-11 本人の決定)。</summary>
+    /// <summary>取り消せるのは発注済だけ(入荷の累計が0の時。2026-12-11 本人の決定、2026-12-14 に言い直し)。</summary>
     public static bool CanCancel(this PurchaseOrderStatus status) => status is PurchaseOrderStatus.Ordered;
 
     /// <summary>入荷できるのは発注済と一部入荷。</summary>
@@ -31,7 +31,8 @@ public readonly record struct PurchaseLineQuantity(PurchaseOrderLine Line, decim
 
 /// <summary>
 /// 発注(業務ルール集「5. 購買」)。購買が登録すると発注済で始まる(承認は無い。2026-12-11 本人の決定)。
-/// 入荷する倉庫は発注に1つ。納期は持たない。取消は状態で表し、削除しない。状態は飛び越えも逆戻りもしない。
+/// 入荷する倉庫は発注に1つ。納期は持たない。取消は状態で表し、削除しない。状態は飛び越えない。
+/// 状態は入荷の累計から決め直すので、不合格と仕入の取消で累計が戻れば状態も戻る(購買の発注だけの例外。2026-12-14 本人の決定)。
 /// </summary>
 public sealed class PurchaseOrder
 {
@@ -76,7 +77,7 @@ public sealed class PurchaseOrder
     /// <summary>税抜合計(明細金額の合計)。仕入の明細に税率を写し、消費税は仕入先の請求書で丸める(2026-12-14 本人の決定)。</summary>
     public Money Amount => _lines.Aggregate(Money.Zero, (total, line) => total + line.Amount);
 
-    /// <summary>取り消せるのは発注済(入荷が1件も無い時)だけ。</summary>
+    /// <summary>取り消せるのは発注済(入荷の累計が0の時)だけ。</summary>
     public void Cancel()
     {
         Require(Status.CanCancel(), "取消");
@@ -130,7 +131,7 @@ public sealed class PurchaseOrder
 
     /// <summary>
     /// 検収で不合格の数と、取り消した仕入の数を残りに戻す(2026-12-14 本人の決定。同じ発注で入荷し直せる)。
-    /// 状態は累計から決め直す。全部戻れば発注済に戻り、取り消せる。
+    /// 状態は累計から決め直す。全部戻れば発注済に戻り、取り消せる(2026-12-14 本人の決定)。
     /// </summary>
     internal void Return(PurchaseOrderLine line, decimal quantity)
     {

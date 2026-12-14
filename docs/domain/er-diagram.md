@@ -396,7 +396,7 @@ erDiagram
         numeric quantity "赤伝は負"
         numeric unit_cost "発注明細の単価"
         numeric tax_rate "検収日の税率"
-        numeric amount "税抜。明細ごとに四捨五入"
+        numeric amount "税抜。発注明細の仕入の累計で決める累計差分(赤伝は負)"
     }
     supplier_invoices {
         bigint id PK

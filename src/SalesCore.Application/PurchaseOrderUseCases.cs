@@ -69,7 +69,7 @@ public sealed class PurchaseOrderUseCases(IDbContextFactory<SalesCoreDbContext> 
         return await ReadAsync(db, id);
     }
 
-    /// <summary>取り消せるのは発注済(入荷が1件も無い時)だけ(2026-12-11 本人の決定)。同時の入荷とは発注の版数で後の方が 409。</summary>
+    /// <summary>取り消せるのは発注済(入荷の累計が0の時)だけ(2026-12-11 本人の決定、2026-12-14 に言い直し)。同時の入荷とは発注の版数で後の方が 409。</summary>
     public async Task<PurchaseOrderView> CancelAsync(long id)
     {
         Permissions.Require(user, Operation.ManagePurchaseOrder);
@@ -189,7 +189,7 @@ public sealed class PurchaseOrderUseCases(IDbContextFactory<SalesCoreDbContext> 
     /// <summary>
     /// 仕入を取り消す(赤黒)。日本時間の今日の赤伝を作って入庫を打ち消し、取り消した数を発注の残りに戻す(2026-12-14 本人の決定)。
     /// 実在庫が足りなければ止める(409)。棚卸の実施中と、今日が最後の棚卸日以前なら止める(出荷の確定と同じ)。
-    /// 同時に2人が取り消した時は、元の仕入の版数で後の方が 409。
+    /// 同時に2人が取り消した時は、一意インデックス(赤伝は元の仕入を1つだけ指す)が先に止め、後の方が 409(元の仕入の版数も守る)。
     /// </summary>
     public async Task<PurchaseRecordView> CancelPurchaseRecordAsync(long id)
     {
