@@ -106,7 +106,7 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             ("MasterUseCases.RegisterCustomerPriceAsync", u => u.Masters.RegisterCustomerPriceAsync(new RegisterCustomerPrice("", "", 0m, Day, null))),
             ("MasterUseCases.InvalidateCustomerPriceAsync", u => u.Masters.InvalidateCustomerPriceAsync(NoSuchId)),
         ],
-        // 段階4。2026-12-07 に仕入先と仕入単価、2026-12-08 に在庫と棚卸、2026-12-11 に発注を作った。入荷・仕入・仕入先の請求書・支払・買掛金の残高の参照はまだ無い
+        // 段階4。2026-12-07 に仕入先と仕入単価、2026-12-08 に在庫と棚卸、2026-12-11 に発注、2026-12-14 に入荷と仕入を作った。仕入先の請求書・支払・買掛金の残高の参照はまだ無い
         ["仕入先・仕入単価・在庫・棚卸・発注・入荷・仕入・仕入先の請求書・支払・買掛金の残高の参照"] =
         [
             ("MasterUseCases.ListSuppliersAsync", u => u.Masters.ListSuppliersAsync()),
@@ -117,6 +117,20 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             ("InventoryUseCases.ListStocktakesAsync", u => u.Inventory.ListStocktakesAsync()),
             ("PurchaseOrderUseCases.ListAsync", u => u.PurchaseOrders.ListAsync()),
             ("PurchaseOrderUseCases.GetAsync", u => u.PurchaseOrders.GetAsync(NoSuchId)),
+            ("PurchaseOrderUseCases.ListReceiptsAsync", u => u.PurchaseOrders.ListReceiptsAsync(NoSuchId)),
+            ("PurchaseOrderUseCases.GetReceiptAsync", u => u.PurchaseOrders.GetReceiptAsync(NoSuchId)),
+            ("PurchaseOrderUseCases.GetPurchaseRecordAsync", u => u.PurchaseOrders.GetPurchaseRecordAsync(NoSuchId)),
+        ],
+        // 2026-12-14 に作った(役割は 2026-12-03 本人の決定)。検査を通れば、無い id で止まる(何も変えない)
+        ["入荷・検収"] =
+        [
+            ("PurchaseOrderUseCases.ReceiveAsync", u => u.PurchaseOrders.ReceiveAsync(NoSuchId, new ReceiveGoods(Day, []))),
+            ("PurchaseOrderUseCases.InspectAsync", u => u.PurchaseOrders.InspectAsync(NoSuchId, new InspectGoods(Day, []))),
+        ],
+        // 2026-12-14 に作った(役割は同じ日の本人の決定。入荷・検収と同じ)
+        ["仕入の取消"] =
+        [
+            ("PurchaseOrderUseCases.CancelPurchaseRecordAsync", u => u.PurchaseOrders.CancelPurchaseRecordAsync(NoSuchId)),
         ],
         // 2026-12-11 に作った(役割は 2026-12-03 本人の決定)。検査を通れば、入力の誤り(空の仕入先)・無い id で止まる(何も変えない)
         ["発注の登録・取消"] =
@@ -156,8 +170,8 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         "監査ログの参照",
         "返品", // 返品の API・画面はまだ無い
         "利用者の管理",
-        // 段階4の行(2026-12-04 に足した。作る日に UseCasesByRow へ移す。仕入先・仕入単価の2行は 2026-12-07、棚卸は 2026-12-08、発注は 2026-12-11 に移した)
-        "入荷・検収",
+        // 段階4の行(2026-12-04 に足した。作る日に UseCasesByRow へ移す。仕入先・仕入単価の2行は 2026-12-07、棚卸は 2026-12-08、発注は 2026-12-11、
+        // 入荷・検収は 2026-12-14 に移した。仕入の取消は 2026-12-14 に本人に聞いて足し、同じ日に作った)
         "仕入先の請求書の登録・照合",
         "支払の登録・取消",
     ];

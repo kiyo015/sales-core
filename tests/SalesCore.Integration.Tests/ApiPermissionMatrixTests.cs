@@ -82,6 +82,18 @@ public sealed class ApiPermissionMatrixTests : ApiTest
         [
             ("GET /purchase-orders/", "/purchase-orders", null),
             ("GET /purchase-orders/{id:long}", $"/purchase-orders/{NoSuchId}", null),
+            ("GET /purchase-orders/{id:long}/receipts", $"/purchase-orders/{NoSuchId}/receipts", null),
+            ("GET /goods-receipts/{id:long}", $"/goods-receipts/{NoSuchId}", null),
+            ("GET /purchase-records/{id:long}", $"/purchase-records/{NoSuchId}", null),
+        ],
+        ["入荷・検収"] =
+        [
+            ("POST /purchase-orders/{id:long}/receipts", $"/purchase-orders/{NoSuchId}/receipts", new ReceiveGoods(Day, [])),
+            ("POST /goods-receipts/{id:long}/inspect", $"/goods-receipts/{NoSuchId}/inspect", new InspectGoods(Day, [])),
+        ],
+        ["仕入の取消"] =
+        [
+            ("POST /purchase-records/{id:long}/cancel", $"/purchase-records/{NoSuchId}/cancel", null),
         ],
         ["発注の登録・取消"] =
         [

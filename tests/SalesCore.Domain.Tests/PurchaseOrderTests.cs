@@ -29,10 +29,10 @@ public class PurchaseOrderTests
             case PurchaseOrderStatus.Ordered:
                 break;
             case PurchaseOrderStatus.PartiallyReceived:
-                order.Receive([new(line, 4m)]);
+                order.Receive(Today, [new(line, 4m)], Today);
                 break;
             case PurchaseOrderStatus.Received:
-                order.Receive([new(line, 10m)]);
+                order.Receive(Today, [new(line, 10m)], Today);
                 break;
             case PurchaseOrderStatus.Cancelled:
                 order.Cancel();
@@ -85,7 +85,7 @@ public class PurchaseOrderTests
         Action act = operation switch
         {
             "取消" => order.Cancel,
-            "入荷" => () => order.Receive([new(line, 1m)]),
+            "入荷" => () => order.Receive(Today, [new(line, 1m)], Today),
             _ => throw new ArgumentOutOfRangeException(nameof(operation)),
         };
 
@@ -116,10 +116,10 @@ public class PurchaseOrderTests
         var order = Order(Line(10m), Line(5m, product: Nut));
         var (bolt, nut) = (order.Lines[0], order.Lines[1]);
 
-        order.Receive([new(bolt, 10m)]);
+        order.Receive(Today, [new(bolt, 10m)], Today);
         Assert.Equal(PurchaseOrderStatus.PartiallyReceived, order.Status); // ナットがまだ
-        order.Receive([new(nut, 2m)]);
-        order.Receive([new(nut, 3m)]);
+        order.Receive(Today, [new(nut, 2m)], Today);
+        order.Receive(Today, [new(nut, 3m)], Today);
 
         Assert.Equal(PurchaseOrderStatus.Received, order.Status);
         Assert.Equal((10m, 0m, 5m, 0m), (bolt.ReceivedQuantity, bolt.RemainingQuantity, nut.ReceivedQuantity, nut.RemainingQuantity));
@@ -130,9 +130,9 @@ public class PurchaseOrderTests
     {
         var order = Order(Line(10m), Line(5m, product: Nut));
         var (bolt, nut) = (order.Lines[0], order.Lines[1]);
-        order.Receive([new(bolt, 7m)]);
+        order.Receive(Today, [new(bolt, 7m)], Today);
 
-        var error = Assert.Throws<BusinessRuleException>(() => order.Receive([new(nut, 5m), new(bolt, 3.001m)]));
+        var error = Assert.Throws<BusinessRuleException>(() => order.Receive(Today, [new(nut, 5m), new(bolt, 3.001m)], Today));
 
         Assert.Contains("残り 3", error.Message);
         Assert.Equal((7m, 0m), (bolt.ReceivedQuantity, nut.ReceivedQuantity));
@@ -145,11 +145,11 @@ public class PurchaseOrderTests
         var order = Order();
         var line = order.Lines[0];
 
-        Assert.Throws<InvalidInputException>(() => order.Receive([]));
-        Assert.Throws<InvalidInputException>(() => order.Receive([new(Order().Lines[0], 1m)]));
-        Assert.Throws<InvalidInputException>(() => order.Receive([new(line, 1m), new(line, 1m)]));
-        Assert.Throws<InvalidInputException>(() => order.Receive([new(line, 0m)]));
-        Assert.Throws<InvalidInputException>(() => order.Receive([new(line, 0.0001m)]));
+        Assert.Throws<InvalidInputException>(() => order.Receive(Today, [], Today));
+        Assert.Throws<InvalidInputException>(() => order.Receive(Today, [new(Order().Lines[0], 1m)], Today));
+        Assert.Throws<InvalidInputException>(() => order.Receive(Today, [new(line, 1m), new(line, 1m)], Today));
+        Assert.Throws<InvalidInputException>(() => order.Receive(Today, [new(line, 0m)], Today));
+        Assert.Throws<InvalidInputException>(() => order.Receive(Today, [new(line, 0.0001m)], Today));
         Assert.Equal(0m, line.ReceivedQuantity);
     }
 

@@ -1,6 +1,6 @@
 namespace SalesCore.Domain;
 
-/// <summary>入出庫の理由。入荷(Day70)は作る日に足す。</summary>
+/// <summary>入出庫の理由。</summary>
 public enum StockMovementReason
 {
     /// <summary>棚卸の調整(数えた数 − 帳簿の数)。最初の在庫も棚卸で入れる(2026-12-03 本人の決定)。</summary>
@@ -8,6 +8,12 @@ public enum StockMovementReason
 
     /// <summary>出荷の確定による出庫(2026-12-09)。</summary>
     Shipment,
+
+    /// <summary>検収で合格した数の入庫(仕入。2026-12-14)。</summary>
+    Purchase,
+
+    /// <summary>仕入の取消(赤伝)による出庫。</summary>
+    PurchaseCancellation,
 }
 
 /// <summary>
@@ -44,9 +50,10 @@ public sealed class Stock
 
     /// <summary>入庫は正、出庫は負。実在庫を負にする出庫と、引当済みより少なくする出庫は止める。</summary>
     public StockMovement Move(decimal quantity, StockMovementReason reason, DateOnly movedOn, StocktakeLine? stocktakeLine = null) =>
-        Move(quantity, reason, movedOn, stocktakeLine, shipmentLine: null);
+        Move(quantity, reason, movedOn, stocktakeLine, shipmentLine: null, purchaseRecordLine: null);
 
-    private StockMovement Move(decimal quantity, StockMovementReason reason, DateOnly movedOn, StocktakeLine? stocktakeLine, ShipmentLine? shipmentLine)
+    private StockMovement Move(decimal quantity, StockMovementReason reason, DateOnly movedOn, StocktakeLine? stocktakeLine, ShipmentLine? shipmentLine,
+        PurchaseRecordLine? purchaseRecordLine)
     {
         if (quantity == 0m)
         {
@@ -63,7 +70,7 @@ public sealed class Stock
                 $"実在庫が出荷の指示の引当済みより少なくなる入出庫はできない({Product.Code}・{Warehouse.Code}: 実在庫 {OnHandQuantity:0.###}、引当済み {AllocatedQuantity:0.###}、入出庫 {quantity:0.###})。");
         }
         OnHandQuantity += quantity;
-        return new StockMovement(Product, Warehouse, quantity, reason, movedOn, stocktakeLine, shipmentLine);
+        return new StockMovement(Product, Warehouse, quantity, reason, movedOn, stocktakeLine, shipmentLine, purchaseRecordLine);
     }
 
     internal void Allocate(decimal quantity) => AllocatedQuantity += quantity;
@@ -81,8 +88,13 @@ public sealed class Stock
     internal StockMovement Ship(decimal quantity, DateOnly shippedOn, ShipmentLine line)
     {
         Release(quantity);
-        return Move(-quantity, StockMovementReason.Shipment, shippedOn, stocktakeLine: null, line);
+        return Move(-quantity, StockMovementReason.Shipment, shippedOn, stocktakeLine: null, line, purchaseRecordLine: null);
     }
+
+    /// <summary>仕入の入庫(赤伝なら出庫)。</summary>
+    internal StockMovement Purchase(PurchaseRecordLine line, DateOnly movedOn) =>
+        Move(line.Quantity, line.Quantity > 0m ? StockMovementReason.Purchase : StockMovementReason.PurchaseCancellation, movedOn,
+            stocktakeLine: null, shipmentLine: null, line);
 }
 
 /// <summary>入出庫の履歴の1行。消さず、直さない(取消は打ち消しの入出庫)。</summary>
@@ -93,7 +105,8 @@ public sealed class StockMovement
         // DB から読み込むとき(EF Core)に使う
     }
 
-    internal StockMovement(Product product, Warehouse warehouse, decimal quantity, StockMovementReason reason, DateOnly movedOn, StocktakeLine? stocktakeLine, ShipmentLine? shipmentLine)
+    internal StockMovement(Product product, Warehouse warehouse, decimal quantity, StockMovementReason reason, DateOnly movedOn, StocktakeLine? stocktakeLine,
+        ShipmentLine? shipmentLine, PurchaseRecordLine? purchaseRecordLine)
     {
         Product = product;
         Warehouse = warehouse;
@@ -102,6 +115,7 @@ public sealed class StockMovement
         MovedOn = movedOn;
         StocktakeLine = stocktakeLine;
         ShipmentLine = shipmentLine;
+        PurchaseRecordLine = purchaseRecordLine;
     }
 
     public long Id { get; private set; }
@@ -123,6 +137,9 @@ public sealed class StockMovement
 
     /// <summary>出荷の確定の出庫の時、その出荷明細。</summary>
     public ShipmentLine? ShipmentLine { get; private set; }
+
+    /// <summary>仕入の入庫(赤伝の出庫)の時、その仕入明細。</summary>
+    public PurchaseRecordLine? PurchaseRecordLine { get; private set; }
 }
 
 /// <summary>出荷明細とその商品の組。受注明細は商品を持たないので、ユースケースが DB から読んで渡す。</summary>

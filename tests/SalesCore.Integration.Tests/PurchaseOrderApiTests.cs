@@ -149,15 +149,13 @@ public sealed class PurchaseOrderApiTests(DatabaseFixture fixture) : ApiTest(fix
         Assert.Contains("Cancelled", problem.Detail);
     }
 
-    // 入荷の操作は Day70。ここでは Domain の入荷の累計を直接保存して、一部入荷の発注を作る
+    // 入荷は Day70 の API で入れる(入荷・検収の決まりは GoodsReceiptApiTests)
     [Fact]
     public async Task 一部入荷の発注は取り消せず_409で拒む()
     {
         var api = await SeedAsync();
         var created = await Order(api, Today, new CreatePurchaseOrderLine("P001", 10m));
-        var order = await Db.PurchaseOrders.Include(o => o.Lines).ThenInclude(l => l.Product).SingleAsync(o => o.Id == created.Id);
-        order.Receive([new(order.Lines[0], 4m)]);
-        await Db.SaveChangesAsync();
+        await Send<GoodsReceiptView>(api, $"/purchase-orders/{created.Id}/receipts", new ReceiveGoods(Today, [new(created.Lines[0].Id, 4m)]), HttpStatusCode.Created);
 
         var problem = await AssertProblem(api, $"/purchase-orders/{created.Id}/cancel", HttpStatusCode.Conflict);
 
@@ -199,9 +197,7 @@ public sealed class PurchaseOrderApiTests(DatabaseFixture fixture) : ApiTest(fix
         var created = await Order(api, Today, new CreatePurchaseOrderLine("P001", 10m));
         await using var stale = CreateAnotherSession();
         var staleOrder = await stale.PurchaseOrders.Include(o => o.Lines).SingleAsync(o => o.Id == created.Id);
-        var order = await Db.PurchaseOrders.Include(o => o.Lines).ThenInclude(l => l.Product).SingleAsync(o => o.Id == created.Id);
-        order.Receive([new(order.Lines[0], 4m)]);
-        await Db.SaveChangesAsync();
+        await Send<GoodsReceiptView>(api, $"/purchase-orders/{created.Id}/receipts", new ReceiveGoods(Today, [new(created.Lines[0].Id, 4m)]), HttpStatusCode.Created);
 
         staleOrder.Cancel(); // 古い発注は、まだ発注済に見える
 

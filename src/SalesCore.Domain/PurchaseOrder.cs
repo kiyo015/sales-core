@@ -73,7 +73,7 @@ public sealed class PurchaseOrder
 
     public PurchaseOrderStatus Status { get; private set; } = PurchaseOrderStatus.Ordered;
 
-    /// <summary>税抜合計(明細金額の合計)。仕入の消費税は仕入を立てる時に決める(Day70)。</summary>
+    /// <summary>税抜合計(明細金額の合計)。仕入の明細に税率を写し、消費税は仕入先の請求書で丸める(2026-12-14 本人の決定)。</summary>
     public Money Amount => _lines.Aggregate(Money.Zero, (total, line) => total + line.Amount);
 
     /// <summary>取り消せるのは発注済(入荷が1件も無い時)だけ。</summary>
@@ -84,11 +84,20 @@ public sealed class PurchaseOrder
     }
 
     /// <summary>
-    /// 入荷した数を明細の累計に足す(Day70 の入荷が呼ぶ)。累計は発注の数量まで。
+    /// 入荷する。入荷した数を明細の累計に足し、検収待ちの入荷を返す(在庫と仕入は検収で動く)。累計は発注の数量まで。
     /// 全行を確かめてから足す(途中の行で止まると、一部の行だけ入荷した状態が残る)。
     /// </summary>
-    public void Receive(IEnumerable<PurchaseLineQuantity> lines)
+    /// <param name="today">日本時間の今日。入荷日は発注日からこの日まで(2026-12-14 本人の決定)。</param>
+    public GoodsReceipt Receive(DateOnly receivedOn, IEnumerable<PurchaseLineQuantity> lines, DateOnly today)
     {
+        if (receivedOn < OrderedOn)
+        {
+            throw new InvalidInputException($"入荷日 {receivedOn:yyyy-MM-dd} は、発注日({OrderedOn:yyyy-MM-dd})より前にできない。", nameof(receivedOn));
+        }
+        if (receivedOn > today)
+        {
+            throw new InvalidInputException($"入荷日 {receivedOn:yyyy-MM-dd} は、今日({today:yyyy-MM-dd})より先にできない。", nameof(receivedOn));
+        }
         var list = lines.ToList();
         if (list.Count == 0)
         {
@@ -115,8 +124,24 @@ public sealed class PurchaseOrder
         {
             line.Receive(quantity);
         }
-        Status = _lines.All(line => line.RemainingQuantity == 0m) ? PurchaseOrderStatus.Received : PurchaseOrderStatus.PartiallyReceived;
+        UpdateStatus();
+        return new GoodsReceipt(this, receivedOn, list.Select(l => new GoodsReceiptLine(l.Line, l.Quantity)).ToList());
     }
+
+    /// <summary>
+    /// 検収で不合格の数と、取り消した仕入の数を残りに戻す(2026-12-14 本人の決定。同じ発注で入荷し直せる)。
+    /// 状態は累計から決め直す。全部戻れば発注済に戻り、取り消せる。
+    /// </summary>
+    internal void Return(PurchaseOrderLine line, decimal quantity)
+    {
+        line.Return(quantity);
+        UpdateStatus();
+    }
+
+    private void UpdateStatus() => Status =
+        _lines.All(line => line.RemainingQuantity == 0m) ? PurchaseOrderStatus.Received
+        : _lines.All(line => line.ReceivedQuantity == 0m) ? PurchaseOrderStatus.Ordered
+        : PurchaseOrderStatus.PartiallyReceived;
 
     private void Require(bool allowed, string operation)
     {
@@ -178,5 +203,15 @@ public sealed class PurchaseOrderLine
     {
         EnsureCanReceive(quantity);
         ReceivedQuantity += quantity;
+    }
+
+    internal void Return(decimal quantity)
+    {
+        if (quantity > ReceivedQuantity)
+        {
+            // 入荷した数(合格・取り消した仕入)しか戻さないので、ここに来るのは累計が壊れた時だけ
+            throw new InvalidOperationException($"{Product.Code} の入荷の累計 {ReceivedQuantity:0.###} より多く戻そうとした({quantity:0.###})。");
+        }
+        ReceivedQuantity -= quantity;
     }
 }
