@@ -148,13 +148,12 @@ public class GoodsReceiptTests
     {
         var (_, receipt) = Received();
         var (_, other) = Received();
-        var (bolt, nut) = (receipt.Lines[0], receipt.Lines[1]);
+        var bolt = receipt.Lines[0];
 
         Assert.Throws<InvalidInputException>(() => receipt.Inspect(Today, [new(bolt, 10m)], TaxRates, Today)); // ナットが無い
         Assert.Throws<InvalidInputException>(() => receipt.Inspect(Today, [new(bolt, 10m), new(bolt, 10m)], TaxRates, Today));
         Assert.Throws<InvalidInputException>(() => receipt.Inspect(Today, [new(bolt, 10m), new(other.Lines[1], 5m)], TaxRates, Today));
         Assert.Equal(GoodsReceiptStatus.Received, receipt.Status);
-        _ = nut;
     }
 
     [Fact]

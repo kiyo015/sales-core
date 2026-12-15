@@ -326,7 +326,7 @@ erDiagram
 
 発注と発注明細は 2026-12-11（Day69）に作った（マイグレーション `AddPurchaseOrders`）。承認は無く、入荷する倉庫は発注に1つ、納期は持たない（2026-12-11 本人の決定）。番号は `PO-000001` の通し番号（`purchase_order_number_seq`）。入荷の累計は発注の数量まで（`ck_purchase_order_lines_received`: 0 ≤ 入荷済み数量 ≤ 数量。Domain でも止める）。明細の税率は持たない（仕入の明細に検収日の税率を写す）。
 
-入荷・検収と仕入は 2026-12-14（Day70）に作った（マイグレーション `AddGoodsReceiptsAndPurchaseRecords`）。入荷の倉庫は発注の倉庫なので、入荷に倉庫の列は持たない。入荷の取消は作らない。仕入日は検収日で、仕入の明細は入荷明細と商品を指す。取消は赤伝（`reverses_id` は一意。元の仕入に `is_cancelled`）。番号は `GR-000001`・`PU-000001`。合格の数は 0 以上・入荷数以下（`ck_goods_receipt_lines_quantity`）。
+入荷・検収と仕入は 2026-12-14（Day70）に作った（マイグレーション `AddGoodsReceiptsAndPurchaseRecords`）。入荷の倉庫は発注の倉庫なので、入荷に倉庫の列は持たない。入荷の取消は作らない。仕入日は検収日で、仕入の明細は入荷明細と商品を指す。取消は赤伝（`reverses_id` は一意。元の仕入に `is_cancelled`）。番号は `GR-000001`・`PU-000001`。合格の数は 0 以上・入荷数以下（`ck_goods_receipt_lines_quantity`）。仕入明細の数は 0 でなく、金額は 0 か数と同じ符号（黒伝は正、赤伝は負。`ck_purchase_record_lines_sign`。2026-12-15、PR #44 の AIレビューの Minor 3。マイグレーション `AddSignCheckToPurchaseRecordLines`）。
 
 ```mermaid
 erDiagram
@@ -393,10 +393,10 @@ erDiagram
         bigint purchase_record_id FK
         bigint goods_receipt_line_id FK
         bigint product_id FK
-        numeric quantity "赤伝は負"
+        numeric quantity "0でない。赤伝は負"
         numeric unit_cost "発注明細の単価"
         numeric tax_rate "検収日の税率"
-        numeric amount "税抜。発注明細の仕入の累計で決める累計差分(赤伝は負)"
+        numeric amount "税抜。発注明細の仕入の累計で決める累計差分(0か数と同じ符号。赤伝は負)"
     }
     supplier_invoices {
         bigint id PK

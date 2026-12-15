@@ -120,6 +120,7 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             ("PurchaseOrderUseCases.ListReceiptsAsync", u => u.PurchaseOrders.ListReceiptsAsync(NoSuchId)),
             ("PurchaseOrderUseCases.GetReceiptAsync", u => u.PurchaseOrders.GetReceiptAsync(NoSuchId)),
             ("PurchaseOrderUseCases.GetPurchaseRecordAsync", u => u.PurchaseOrders.GetPurchaseRecordAsync(NoSuchId)),
+            ("PurchaseOrderUseCases.ListPurchaseRecordsAsync", u => u.PurchaseOrders.ListPurchaseRecordsAsync(NoSuchId)), // 発注の詳細の画面(2026-12-15)
         ],
         // 2026-12-14 に作った(役割は 2026-12-03 本人の決定)。検査を通れば、無い id で止まる(何も変えない)
         ["入荷・検収"] =
@@ -137,6 +138,7 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         [
             ("PurchaseOrderUseCases.CreateAsync", u => u.PurchaseOrders.CreateAsync(new CreatePurchaseOrder("", "", Day, []))),
             ("PurchaseOrderUseCases.CancelAsync", u => u.PurchaseOrders.CancelAsync(NoSuchId)),
+            ("PurchaseOrderUseCases.UnitCostForAsync", u => u.PurchaseOrders.UnitCostForAsync("NO-SUCH", "NO-SUCH", Day)), // 発注の画面の単価の初期値(2026-12-15)
         ],
         // 検査を通れば、入力の誤り(空のコード)・無い id で止まる(何も登録しない)。仕入先の変更・無効化はまだ無い(ほかのマスタと同じ)
         ["仕入先・仕入単価の登録・変更"] =

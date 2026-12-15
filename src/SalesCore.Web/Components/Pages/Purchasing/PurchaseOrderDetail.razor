@@ -1,0 +1,232 @@
+@page "/purchase-orders/{Id:long}"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject PurchaseOrderUseCases Purchasing
+@inject ICurrentUser CurrentUser
+@inject TimeProvider Clock
+
+@* 発注の詳細と取消、入荷、入荷ごとの検収と仕入の取消(2026-12-15)。
+   今回の入荷数は空で始め、入れた行だけ送る。合格の数は空で始め、全行に入れる(全部不合格なら 0)。仕入の取消のボタンを置く(同じ日の本人の決定)。
+   ボタンと欄は、その状態でできて、その役割に許された操作だけ出す(PurchaseOrderActions)。
+   隠すのは使い勝手のためで、守りはユースケースの入口(開いた後にほかの人が状態を変えていれば、押しても 409) *@
+
+<PageTitle>発注</PageTitle>
+
+<h1>発注 @order?.Number</h1>
+
+<ErrorMessage Error="Error" />
+@if (done is not null)
+{
+    <p role="status">@done</p>
+}
+
+@if (order is not null)
+{
+    var canReceive = PurchaseOrderActions.CanReceive(CurrentUser, order);
+    <dl>
+        <dt>状態</dt>
+        <dd class="status">@PurchaseOrderStatusText.Of(order.Status)</dd>
+        <dt>仕入先</dt>
+        <dd>@order.SupplierCode</dd>
+        <dt>入荷する倉庫</dt>
+        <dd>@order.WarehouseCode</dd>
+        <dt>発注日</dt>
+        <dd>@order.OrderedOn.ToString("yyyy-MM-dd")</dd>
+        <dt>税抜合計</dt>
+        <dd>@order.Amount.ToString("#,0") 円</dd>
+    </dl>
+
+    @if (PurchaseOrderActions.CanCancel(CurrentUser, order))
+    {
+        <button type="button" class="cancel" @onclick="CancelAsync">取消</button>
+    }
+
+    <table class="lines">
+        <thead>
+            <tr><th>商品</th><th>数量</th><th>単価（円）</th><th>入荷済み</th><th>残り</th><th>今回の入荷数</th></tr>
+        </thead>
+        <tbody>
+            @for (var i = 0; i < order.Lines.Count; i++)
+            {
+                var index = i;
+                var line = order.Lines[index];
+                <tr>
+                    <td>@line.ProductCode</td>
+                    <td>@line.Quantity.ToString("#,0.###")</td>
+                    <td>@line.UnitCost.ToString("#,0.##")</td>
+                    <td>@line.ReceivedQuantity.ToString("#,0.###")</td>
+                    <td class="remaining">@line.RemainingQuantity.ToString("#,0.###")</td>
+                    <td>
+                        @if (canReceive && line.RemainingQuantity > 0m)
+                        {
+                            <input type="number" step="any" id="@($"receive-{index}")" @bind="receiving[line.Id]" />
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (canReceive)
+    {
+        @* 入荷は発注の累計に足すだけ。在庫と仕入は検収で動く(2026-12-14 本人の決定) *@
+        <p>
+            <label>入荷日 <input type="date" id="received-on" @bind="receivedOn" /></label>
+            <button type="button" class="receive" @onclick="ReceiveAsync">入荷</button>
+        </p>
+    }
+
+    <h2>入荷と検収</h2>
+    @* 検収日が仕入日。合格の数だけ仕入を立てて入庫し、不合格の数は発注の残りに戻す(2026-12-14 本人の決定) *@
+    <table class="receipts">
+        <thead>
+            <tr><th>入荷</th><th>状態</th><th>入荷日</th><th>明細（入荷数・合格の数）</th><th>検収日</th><th>仕入</th><th>仕入の額（円）</th><th>赤伝</th><th>赤伝の額（円）</th><th></th></tr>
+        </thead>
+        <tbody>
+            @for (var r = 0; r < receipts.Count; r++)
+            {
+                var row = r;
+                var receipt = receipts[row];
+                var canInspect = PurchaseOrderActions.CanInspect(CurrentUser, receipt);
+                var record = records.SingleOrDefault(p => p.Id == receipt.PurchaseRecordId);
+                var reversal = record is null ? null : records.SingleOrDefault(p => p.ReversesId == record.Id);
+                <tr id="@($"receipt-{row}")">
+                    <td>@receipt.Number</td>
+                    <td class="receipt-status">@GoodsReceiptStatusText.Of(receipt.Status)</td>
+                    <td>@receipt.ReceivedOn.ToString("yyyy-MM-dd")</td>
+                    <td>
+                        @for (var l = 0; l < receipt.Lines.Count; l++)
+                        {
+                            var column = l;
+                            var receiptLine = receipt.Lines[column];
+                            <div>
+                                @receiptLine.ProductCode × @receiptLine.Quantity.ToString("#,0.###")
+                                @if (canInspect)
+                                {
+                                    <label>合格 <input type="number" step="any" id="@($"accept-{row}-{column}")" @bind="accepting[receiptLine.Id]" /></label>
+                                }
+                                else if (receiptLine.AcceptedQuantity is { } accepted)
+                                {
+                                    <span>合格 @accepted.ToString("#,0.###")</span>
+                                }
+                            </div>
+                        }
+                    </td>
+                    <td>
+                        @if (canInspect)
+                        {
+                            <input type="date" id="@($"inspected-on-{row}")" @bind="inspectedOn[receipt.Id]" />
+                        }
+                        else
+                        {
+                            @receipt.InspectedOn?.ToString("yyyy-MM-dd")
+                        }
+                    </td>
+                    <td class="purchase-number">@record?.Number</td>
+                    <td class="purchase-amount">@record?.Amount.ToString("#,0")</td>
+                    <td class="reversal-number">@reversal?.Number</td>
+                    <td class="reversal-amount">@reversal?.Amount.ToString("#,0")</td>
+                    <td>
+                        @if (canInspect)
+                        {
+                            <button type="button" class="inspect" @onclick="() => InspectAsync(receipt)">検収</button>
+                        }
+                        @if (record is not null && PurchaseOrderActions.CanCancelPurchase(CurrentUser, record))
+                        {
+                            <button type="button" class="cancel-purchase" @onclick="() => CancelPurchaseAsync(record)">仕入を取消</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<p><a href="purchase-orders">発注の一覧へ</a></p>
+
+@code {
+    [Parameter]
+    public long Id { get; set; }
+
+    private PurchaseOrderView? order;
+    private IReadOnlyList<GoodsReceiptView> receipts = [];
+    private IReadOnlyList<PurchaseRecordView> records = [];
+    // 入れた値は、操作の後の読み直しでも残す(拒まれた時に入れ直さなくてよい)。入荷が通った時だけ入荷数を空に戻す
+    private readonly Dictionary<long, decimal?> receiving = []; // 発注明細ごとの今回の入荷数(空で始める)
+    private readonly Dictionary<long, decimal?> accepting = []; // 入荷明細ごとの合格の数(空で始める)
+    private readonly Dictionary<long, DateOnly?> inspectedOn = []; // 入荷ごとの検収日。初期値は日本時間の今日
+    private DateOnly? receivedOn;
+    private string? done;
+
+    protected override void OnInitialized() => receivedOn = Clock.Today();
+
+    protected override Task OnParametersSetAsync() => RunAsync(LoadAsync);
+
+    private async Task LoadAsync()
+    {
+        order = await Purchasing.GetAsync(Id);
+        receipts = await Purchasing.ListReceiptsAsync(Id);
+        records = await Purchasing.ListPurchaseRecordsAsync(Id);
+        foreach (var line in order.Lines)
+        {
+            receiving.TryAdd(line.Id, null);
+        }
+        foreach (var receipt in receipts)
+        {
+            inspectedOn.TryAdd(receipt.Id, Clock.Today());
+            foreach (var line in receipt.Lines)
+            {
+                accepting.TryAdd(line.Id, null);
+            }
+        }
+    }
+
+    private Task CancelAsync() => ChangeAsync(async () => $"発注 {(await Purchasing.CancelAsync(Id)).Number} を取り消しました。");
+
+    // 入れた行だけ送る。全部空なら空の明細で送り、ユースケースの理由を出す
+    private Task ReceiveAsync() => ChangeAsync(async () =>
+    {
+        var lines = order!.Lines.Where(l => receiving[l.Id] is not null).Select(l => new ReceiveGoodsLine(l.Id, receiving[l.Id]!.Value)).ToList();
+        var receipt = await Purchasing.ReceiveAsync(Id, new ReceiveGoods(receivedOn, lines));
+        receiving.Clear();
+        return $"{receipt.Number} を入荷しました。";
+    });
+
+    // 全行を送る。入れていない行は空(null)のまま送り、ユースケースの理由(どの商品か)を出す
+    private Task InspectAsync(GoodsReceiptView receipt) => ChangeAsync(async () =>
+    {
+        var inspected = await Purchasing.InspectAsync(receipt.Id, new InspectGoods(
+            inspectedOn[receipt.Id], receipt.Lines.Select(l => new InspectGoodsLine(l.Id, accepting[l.Id])).ToList()));
+        return $"{inspected.Number} を検収しました。";
+    });
+
+    private Task CancelPurchaseAsync(PurchaseRecordView record) => ChangeAsync(async () =>
+        $"仕入 {record.Number} を取り消しました（赤伝 {(await Purchasing.CancelPurchaseRecordAsync(record.Id)).Number}）。");
+
+    // 操作の後は、発注・入荷・仕入を読み直す(入荷・検収・仕入の取消で、発注の状態と残りが変わる)
+    private Task ChangeAsync(Func<Task<string>> change)
+    {
+        done = null;
+        return RunAsync(async () =>
+        {
+            try
+            {
+                var message = await change();
+                await LoadAsync();
+                done = message;
+            }
+            catch
+            {
+                // 拒まれた時(ほかの人が先に変えた など)も読み直して、今の状態とボタンを出す。読み直せなくても、元の理由を出す
+                try
+                {
+                    await LoadAsync();
+                }
+                catch
+                {
+                    order = null;
+                }
+                throw;
+            }
+        });
+    }
+}

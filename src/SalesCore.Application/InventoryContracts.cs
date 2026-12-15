@@ -7,9 +7,9 @@ public sealed record StockView(string WarehouseCode, string ProductCode, string 
 
 /// <summary>
 /// 入出庫の履歴の1行(商品 × 倉庫)。残高はその行までの合計(実在庫)。
-/// 理由が出荷なら出荷の番号、棚卸の調整なら棚卸の id を持つ。
+/// 理由が出荷なら出荷の番号、棚卸の調整なら棚卸の id、仕入・仕入の取消なら仕入の番号(赤伝は赤伝の番号。2026-12-15)を持つ。
 /// </summary>
-public sealed record StockMovementView(DateOnly MovedOn, string Reason, decimal Quantity, decimal Balance, string? ShipmentNumber, long? StocktakeId);
+public sealed record StockMovementView(DateOnly MovedOn, string Reason, decimal Quantity, decimal Balance, string? ShipmentNumber, long? StocktakeId, string? PurchaseNumber);
 
 /// <summary>棚卸の一覧の1行。</summary>
 public sealed record StocktakeSummaryView(long Id, string WarehouseCode, DateOnly CountedOn, string Status);

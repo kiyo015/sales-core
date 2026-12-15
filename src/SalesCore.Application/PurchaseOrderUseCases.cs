@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using SalesCore.Domain;
 using SalesCore.Infrastructure.Persistence;
@@ -46,6 +47,22 @@ public sealed class PurchaseOrderUseCases(IDbContextFactory<SalesCoreDbContext> 
         db.Add(order);
         await db.SaveChangesAsync();
         return await ReadAsync(db, order.Id);
+    }
+
+    /// <summary>
+    /// 発注の画面の単価の初期値(2026-12-15 本人の決定。受注の画面と同じ)。決め方は登録と同じ発注日に有効な仕入単価。
+    /// 仕入先・商品が無い・無効、仕入単価が無ければ null(画面は空の欄にし、入れるまで送らない)。
+    /// </summary>
+    public async Task<decimal?> UnitCostForAsync(string? supplierCode, string? productCode, DateOnly orderedOn)
+    {
+        Permissions.Require(user, Operation.ManagePurchaseOrder);
+        await using var db = await sessions.CreateDbContextAsync();
+        var supplier = await db.Suppliers.SingleOrDefaultAsync(s => s.Code == supplierCode && s.IsActive);
+        var product = await db.Products.SingleOrDefaultAsync(p => p.Code == productCode && p.IsActive);
+        if (supplier is null || product is null) return null;
+        var prices = await db.SupplierPrices.Include(p => p.Supplier).Include(p => p.Product)
+            .Where(p => p.Supplier.Id == supplier.Id && p.Product.Id == product.Id && p.IsActive).ToListAsync();
+        return SupplierPrice.UnitCostFor(supplier, product, orderedOn, prices);
     }
 
     /// <summary>発注の一覧。新しい順(登録の順)。金額は税抜合計。</summary>
@@ -125,14 +142,8 @@ public sealed class PurchaseOrderUseCases(IDbContextFactory<SalesCoreDbContext> 
         Permissions.Require(user, Operation.ViewPurchasing);
         await using var db = await sessions.CreateDbContextAsync();
         if (!await db.PurchaseOrders.AnyAsync(o => o.Id == orderId)) throw NotFound(orderId);
-        var ids = await db.GoodsReceipts.Where(r => r.PurchaseOrder.Id == orderId).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync();
-        var receipts = new List<GoodsReceiptView>();
-        // ponytail: 入荷ごとに読む(1件の発注の入荷は数件。出荷の一覧と同じ)。増えたらまとめて読む
-        foreach (var id in ids)
-        {
-            receipts.Add(await ReadReceiptAsync(db, id));
-        }
-        return receipts;
+        // 1回の問い合わせで読む(入荷ごとに読んでいた。PR #44 の AIレビューの Minor 1)
+        return await ReadReceiptsAsync(db, r => r.PurchaseOrder.Id == orderId);
     }
 
     public async Task<GoodsReceiptView> GetReceiptAsync(long id)
@@ -156,20 +167,26 @@ public sealed class PurchaseOrderUseCases(IDbContextFactory<SalesCoreDbContext> 
                 .SingleOrDefaultAsync(r => r.Id == id)
             ?? throw ReceiptNotFound(id);
         var inspectedOn = request.InspectedOn ?? throw new InvalidInputException("検収日を入れる。");
-        var lines = (request.Lines ?? []).Select(l => l ?? throw new InvalidInputException("明細が空(null)。")).Select(l => new AcceptedQuantity(
-            receipt.Lines.SingleOrDefault(line => line.Id == l.GoodsReceiptLineId)
-                ?? throw new InvalidInputException($"入荷明細 {l.GoodsReceiptLineId} はこの入荷の明細ではない。"),
-            l.AcceptedQuantity ?? throw new InvalidInputException($"入荷明細 {l.GoodsReceiptLineId} の合格の数を入れる(全部不合格なら 0)。")))
-            .ToList();
+        var lines = (request.Lines ?? []).Select(l => l ?? throw new InvalidInputException("明細が空(null)。")).Select(l =>
+        {
+            var line = receipt.Lines.SingleOrDefault(x => x.Id == l.GoodsReceiptLineId)
+                ?? throw new InvalidInputException($"入荷明細 {l.GoodsReceiptLineId} はこの入荷の明細ではない。");
+            // 理由には商品を出す(画面で、どの行に入れていないか分かるように。2026-12-15)
+            return new AcceptedQuantity(line, l.AcceptedQuantity
+                ?? throw new InvalidInputException($"{line.OrderLine.Product.Code} の合格の数を入れる(全部不合格なら 0)。"));
+        }).ToList();
+        var today = clock.Today();
+        receipt.EnsureCanInspectOn(inspectedOn, today); // 日付の誤り(400)を棚卸の検査(409)より先に返す(PR #44 の AIレビューの Minor 5)
         var warehouse = receipt.PurchaseOrder.Warehouse;
         Stocktake.EnsureCanMove(warehouse, await SalesOrderUseCases.StocktakesAsync(db, warehouse), inspectedOn, "検収日");
+        // 税率は合格の数がある商品だけ引く(全部不合格の商品に検収日の税率が無くても検収できる。PR #44 の AIレビューの Minor 4)
         var taxRates = new Dictionary<Product, TaxRate>();
-        foreach (var product in receipt.Lines.Select(l => l.OrderLine.Product).Distinct())
+        foreach (var product in lines.Where(l => l.Quantity > 0m).Select(l => l.Line.OrderLine.Product).Distinct())
         {
             taxRates[product] = await SalesOrderUseCases.TaxRateOnAsync(db, product, inspectedOn);
         }
 
-        var record = receipt.Inspect(inspectedOn, lines, taxRates, clock.Today());
+        var record = receipt.Inspect(inspectedOn, lines, taxRates, today);
         if (record is not null)
         {
             await MoveStocksAsync(db, record);
@@ -177,6 +194,15 @@ public sealed class PurchaseOrderUseCases(IDbContextFactory<SalesCoreDbContext> 
         }
         await db.SaveChangesAsync();
         return await ReadReceiptAsync(db, id);
+    }
+
+    /// <summary>発注の仕入(赤伝を含む。計上の順)。発注の詳細の画面が入荷ごとに出す(2026-12-15)。</summary>
+    public async Task<IReadOnlyList<PurchaseRecordView>> ListPurchaseRecordsAsync(long orderId)
+    {
+        Permissions.Require(user, Operation.ViewPurchasing);
+        await using var db = await sessions.CreateDbContextAsync();
+        if (!await db.PurchaseOrders.AnyAsync(o => o.Id == orderId)) throw NotFound(orderId);
+        return await ReadPurchaseRecordsAsync(db, r => r.GoodsReceipt.PurchaseOrder.Id == orderId);
     }
 
     public async Task<PurchaseRecordView> GetPurchaseRecordAsync(long id)
@@ -224,28 +250,46 @@ public sealed class PurchaseOrderUseCases(IDbContextFactory<SalesCoreDbContext> 
         db.AddRange(stocks.Skip(existing));
     }
 
-    private static async Task<GoodsReceiptView> ReadReceiptAsync(SalesCoreDbContext db, long id)
+    private static async Task<GoodsReceiptView> ReadReceiptAsync(SalesCoreDbContext db, long id) =>
+        (await ReadReceiptsAsync(db, r => r.Id == id)).SingleOrDefault() ?? throw ReceiptNotFound(id);
+
+    // 入荷の順。仕入は赤伝でない元の仕入(検収で立ったもの)
+    private static async Task<List<GoodsReceiptView>> ReadReceiptsAsync(SalesCoreDbContext db, Expression<Func<GoodsReceipt, bool>> filter)
     {
-        var receipt = await db.GoodsReceipts.AsNoTracking().Include(r => r.PurchaseOrder).Include(r => r.Lines).ThenInclude(l => l.OrderLine).ThenInclude(l => l.Product)
-                .Where(r => r.Id == id).Select(r => new { Receipt = r, Number = EF.Property<string>(r, "Number") }).SingleOrDefaultAsync()
-            ?? throw ReceiptNotFound(id);
-        var recordId = await db.PurchaseRecords.Where(p => p.GoodsReceipt.Id == id && p.ReversesId == null).Select(p => (long?)p.Id).SingleOrDefaultAsync();
-        var r = receipt.Receipt;
-        return new GoodsReceiptView(r.Id, receipt.Number, r.PurchaseOrder.Id, r.Status.ToString(), r.ReceivedOn, r.InspectedOn,
-            r.Lines.OrderBy(l => l.Id).Select(l => new GoodsReceiptLineView(l.Id, l.OrderLine.Id, l.OrderLine.Product.Code, l.Quantity, l.AcceptedQuantity)).ToList(),
-            recordId);
+        var receipts = await db.GoodsReceipts.AsNoTracking().Include(r => r.PurchaseOrder).Include(r => r.Lines).ThenInclude(l => l.OrderLine).ThenInclude(l => l.Product)
+            .Where(filter).OrderBy(r => r.Id)
+            .Select(r => new
+            {
+                Receipt = r,
+                Number = EF.Property<string>(r, "Number"),
+                RecordId = db.PurchaseRecords.Where(p => p.GoodsReceipt.Id == r.Id && p.ReversesId == null).Select(p => (long?)p.Id).FirstOrDefault(),
+            })
+            .ToListAsync();
+        return receipts.Select(read =>
+        {
+            var r = read.Receipt;
+            return new GoodsReceiptView(r.Id, read.Number, r.PurchaseOrder.Id, r.Status.ToString(), r.ReceivedOn, r.InspectedOn,
+                r.Lines.OrderBy(l => l.Id).Select(l => new GoodsReceiptLineView(l.Id, l.OrderLine.Id, l.OrderLine.Product.Code, l.Quantity, l.AcceptedQuantity)).ToList(),
+                read.RecordId);
+        }).ToList();
     }
 
-    private static async Task<PurchaseRecordView> ReadPurchaseRecordAsync(SalesCoreDbContext db, long id)
+    private static async Task<PurchaseRecordView> ReadPurchaseRecordAsync(SalesCoreDbContext db, long id) =>
+        (await ReadPurchaseRecordsAsync(db, r => r.Id == id)).SingleOrDefault() ?? throw PurchaseRecordNotFound(id);
+
+    // 計上の順
+    private static async Task<List<PurchaseRecordView>> ReadPurchaseRecordsAsync(SalesCoreDbContext db, Expression<Func<PurchaseRecord, bool>> filter)
     {
-        var read = await db.PurchaseRecords.AsNoTracking().Include(r => r.Supplier).Include(r => r.GoodsReceipt.PurchaseOrder.Warehouse)
-                .Include(r => r.Lines).ThenInclude(l => l.Product)
-                .Where(r => r.Id == id).Select(r => new { Record = r, Number = EF.Property<string>(r, "Number") }).SingleOrDefaultAsync()
-            ?? throw PurchaseRecordNotFound(id);
-        var r = read.Record;
-        return new PurchaseRecordView(r.Id, read.Number, r.GoodsReceipt.Id, r.Supplier.Code, r.GoodsReceipt.PurchaseOrder.Warehouse.Code, r.RecordedOn,
-            r.IsCancelled, r.ReversesId, r.Amount.Yen,
-            r.Lines.OrderBy(l => l.Id).Select(l => new PurchaseRecordLineView(l.Product.Code, l.Quantity, l.UnitCost, l.TaxRate.Percent, l.Amount.Yen)).ToList());
+        var records = await db.PurchaseRecords.AsNoTracking().Include(r => r.Supplier).Include(r => r.GoodsReceipt.PurchaseOrder.Warehouse)
+            .Include(r => r.Lines).ThenInclude(l => l.Product)
+            .Where(filter).OrderBy(r => r.Id).Select(r => new { Record = r, Number = EF.Property<string>(r, "Number") }).ToListAsync();
+        return records.Select(read =>
+        {
+            var r = read.Record;
+            return new PurchaseRecordView(r.Id, read.Number, r.GoodsReceipt.Id, r.Supplier.Code, r.GoodsReceipt.PurchaseOrder.Warehouse.Code, r.RecordedOn,
+                r.IsCancelled, r.ReversesId, r.Amount.Yen,
+                r.Lines.OrderBy(l => l.Id).Select(l => new PurchaseRecordLineView(l.Product.Code, l.Quantity, l.UnitCost, l.TaxRate.Percent, l.Amount.Yen)).ToList());
+        }).ToList();
     }
 
     private static NotFoundException ReceiptNotFound(long id) => new($"入荷 {id} が無い。");

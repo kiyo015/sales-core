@@ -959,7 +959,10 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("PurchaseRecordId");
 
-                    b.ToTable("purchase_record_lines", (string)null);
+                    b.ToTable("purchase_record_lines", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_purchase_record_lines_sign", "quantity <> 0 AND quantity * amount >= 0");
+                        });
                 });
 
             modelBuilder.Entity("SalesCore.Domain.Quotation", b =>
