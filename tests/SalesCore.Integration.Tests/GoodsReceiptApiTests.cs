@@ -334,6 +334,58 @@ public sealed class GoodsReceiptApiTests(DatabaseFixture fixture) : ApiTest(fixt
         Assert.Equal("IX_purchase_records_reverses_id", Assert.IsType<PostgresException>(error.InnerException).ConstraintName);
     }
 
+    // 棚卸中でも、明日の検収日は日付の誤り(400)を先に返す(出荷の確定と同じ順。PR #44 の AIレビューの Minor 5)
+    [Fact]
+    public async Task 棚卸中に明日の検収日を送ると_棚卸の409より先に日付の400を返す()
+    {
+        var api = await SeedAsync();
+        var receipt = await ReceiveAsync(api, await OrderAsync(api), Today, 10m, 0m);
+        await new InventoryUseCases(Sessions(User!), Clock, User!).StartStocktakeAsync("W01");
+
+        var problem = await AssertProblem(api, $"/goods-receipts/{receipt.Id}/inspect", HttpStatusCode.BadRequest, Inspection(receipt, Today.AddDays(1), 10m));
+
+        Assert.Equal("検収日 2030-07-02 は、今日(2030-07-01)より先にできない。", problem.Detail);
+    }
+
+    // 税率は合格の数がある商品だけ引く。全部不合格の商品に検収日の税率が無くても検収できる(PR #44 の AIレビューの Minor 4)
+    [Fact]
+    public async Task 全部不合格の商品には_検収日の税率が無くても検収できる()
+    {
+        var api = await SeedAsync();
+        Db.Add(new Product("P009", "税率の無い商品", "個", new TaxCategory("NONE", "税率の無い区分"), 10m));
+        await Db.SaveChangesAsync();
+        var order = await Send<PurchaseOrderView>(api, "/purchase-orders",
+            new CreatePurchaseOrder("S001", "W01", D(6, 28), [new("P001", 10m, 80m), new("P009", 1m, 10m)]), HttpStatusCode.Created);
+        var receipt = await ReceiveAsync(api, order, Today, 10m, 1m);
+
+        var inspected = await InspectAsync(api, receipt, Today, 10m, 0m);
+
+        Assert.Equal("Inspected", inspected.Status);
+        var record = await Get<PurchaseRecordView>(api, $"/purchase-records/{inspected.PurchaseRecordId}");
+        Assert.Equal(["P001"], record.Lines.Select(l => l.ProductCode));
+    }
+
+    // 仕入明細の数は0でなく、金額は0か数と同じ符号(黒伝は正、赤伝は負)。Domain を通らない書き込みは検査制約が止める
+    // (PR #44 の AIレビューの Minor 3)
+    [Theory]
+    [InlineData("数を0")]
+    [InlineData("金額を負")]
+    [InlineData("数を負")]
+    public async Task 仕入明細の数を0に_または金額の符号を数と逆にする書き込みは_検査制約が止める(string change)
+    {
+        var api = await SeedAsync();
+        var id = (await InspectAsync(api, await ReceiveAsync(api, await OrderAsync(api), Today, 10m, 0m), Today, 10m)).PurchaseRecordId;
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => change switch
+        {
+            "数を0" => Db.Database.ExecuteSqlAsync($"UPDATE purchase_record_lines SET quantity = 0 WHERE purchase_record_id = {id}"),
+            "金額を負" => Db.Database.ExecuteSqlAsync($"UPDATE purchase_record_lines SET amount = -1 WHERE purchase_record_id = {id}"),
+            _ => Db.Database.ExecuteSqlAsync($"UPDATE purchase_record_lines SET quantity = -quantity WHERE purchase_record_id = {id}"),
+        });
+
+        Assert.Equal(("23514", "ck_purchase_record_lines_sign"), (error.SqlState, error.ConstraintName));
+    }
+
     // 合格の数は 0 以上・入荷数以下。Domain を通らない書き込みは検査制約が止める
     [Theory]
     [InlineData(10.001)]

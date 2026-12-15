@@ -4,7 +4,7 @@
 @inject InventoryUseCases Inventory
 
 @* 入出庫の履歴(商品 × 倉庫)。参照は全員。在庫の一覧の行から開く(2026-12-10 本人の決定)。
-   残高はその行までの合計で、最後の行の残高が実在庫。出荷は出荷の番号、棚卸の調整はその棚卸を出す *@
+   残高はその行までの合計で、最後の行の残高が実在庫。出荷は出荷の番号、棚卸の調整はその棚卸、仕入・仕入の取消は仕入の番号を出す *@
 
 <PageTitle>入出庫の履歴</PageTitle>
 
@@ -31,7 +31,7 @@
                     }
                     else
                     {
-                        @movement.ShipmentNumber
+                        @(movement.ShipmentNumber ?? movement.PurchaseNumber)
                     }
                 </td>
             </tr>

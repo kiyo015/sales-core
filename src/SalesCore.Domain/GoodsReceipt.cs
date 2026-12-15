@@ -48,18 +48,10 @@ public sealed class GoodsReceipt
     public IReadOnlyList<GoodsReceiptLine> Lines => _lines;
 
     /// <summary>
-    /// 検収する。合格の数は全行に1度ずつ入れる(0以上・入荷数以下)。不合格の数は発注の残りに戻す(2026-12-14 本人の決定)。
-    /// 合格が1つでもあれば、検収日の仕入を返す(入庫は <see cref="PurchaseRecord.MoveStocks"/>)。全部不合格なら仕入は無い。
-    /// 全行を確かめてから変える(1行でも誤れば、どの行も変えない)。
+    /// 検収日は入荷日から日本時間の今日まで。ユースケースは棚卸の検査(409)より先に呼ぶ(日付の誤りを先に返す。出荷の確定と同じ順。PR #44 の AIレビューの Minor 5)。
     /// </summary>
-    /// <param name="taxRates">商品ごとの検収日の税率(ユースケースが税率の期間から引いて渡す)。</param>
-    /// <param name="today">日本時間の今日。検収日はこの日まで。</param>
-    public PurchaseRecord? Inspect(DateOnly inspectedOn, IEnumerable<AcceptedQuantity> lines, IReadOnlyDictionary<Product, TaxRate> taxRates, DateOnly today)
+    public void EnsureCanInspectOn(DateOnly inspectedOn, DateOnly today)
     {
-        if (Status != GoodsReceiptStatus.Received)
-        {
-            throw new BusinessRuleException("検収済の入荷はもう検収できない。");
-        }
         if (inspectedOn < ReceivedOn)
         {
             throw new InvalidInputException($"検収日 {inspectedOn:yyyy-MM-dd} は、入荷日({ReceivedOn:yyyy-MM-dd})より前にできない。", nameof(inspectedOn));
@@ -68,6 +60,22 @@ public sealed class GoodsReceipt
         {
             throw new InvalidInputException($"検収日 {inspectedOn:yyyy-MM-dd} は、今日({today:yyyy-MM-dd})より先にできない。", nameof(inspectedOn));
         }
+    }
+
+    /// <summary>
+    /// 検収する。合格の数は全行に1度ずつ入れる(0以上・入荷数以下)。不合格の数は発注の残りに戻す(2026-12-14 本人の決定)。
+    /// 合格が1つでもあれば、検収日の仕入を返す(入庫は <see cref="PurchaseRecord.MoveStocks"/>)。全部不合格なら仕入は無い。
+    /// 全行を確かめてから変える(1行でも誤れば、どの行も変えない)。
+    /// </summary>
+    /// <param name="taxRates">商品ごとの検収日の税率(ユースケースが税率の期間から引いて渡す)。合格の数がある商品の分だけ要る。</param>
+    /// <param name="today">日本時間の今日。検収日はこの日まで。</param>
+    public PurchaseRecord? Inspect(DateOnly inspectedOn, IEnumerable<AcceptedQuantity> lines, IReadOnlyDictionary<Product, TaxRate> taxRates, DateOnly today)
+    {
+        if (Status != GoodsReceiptStatus.Received)
+        {
+            throw new BusinessRuleException("検収済の入荷はもう検収できない。");
+        }
+        EnsureCanInspectOn(inspectedOn, today);
         var list = lines.ToList();
         if (list.Count != _lines.Count || list.Any(l => !_lines.Contains(l.Line)) || list.Select(l => l.Line).Distinct().Count() != list.Count)
         {

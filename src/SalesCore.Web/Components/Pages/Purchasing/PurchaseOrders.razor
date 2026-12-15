@@ -1,0 +1,43 @@
+@page "/purchase-orders"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject PurchaseOrderUseCases Purchasing
+@inject ICurrentUser CurrentUser
+
+@* 発注の一覧(2026-12-15)。全員が見られる。登録への入口は、登録できる役割(購買・管理者)にだけ出す(業務ルール集「役割」) *@
+
+<PageTitle>発注</PageTitle>
+
+<h1>発注</h1>
+
+<ErrorMessage Error="Error" />
+
+@if (Permissions.Allows(CurrentUser, Operation.ManagePurchaseOrder))
+{
+    <p><a class="new-purchase-order" href="purchase-orders/new">発注を登録する</a></p>
+}
+
+<table>
+    <thead>
+        <tr><th>発注番号</th><th>発注日</th><th>仕入先</th><th>倉庫</th><th>状態</th><th>税抜合計（円）</th></tr>
+    </thead>
+    <tbody>
+        @foreach (var order in orders)
+        {
+            <tr>
+                <td><a href="purchase-orders/@order.Id">@order.Number</a></td>
+                <td>@order.OrderedOn.ToString("yyyy-MM-dd")</td>
+                <td>@order.SupplierCode</td>
+                <td>@order.WarehouseCode</td>
+                <td>@PurchaseOrderStatusText.Of(order.Status)</td>
+                <td class="amount">@order.Amount.ToString("#,0")</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private IReadOnlyList<PurchaseOrderSummary> orders = [];
+
+    protected override Task OnInitializedAsync() => RunAsync(async () => orders = await Purchasing.ListAsync());
+}

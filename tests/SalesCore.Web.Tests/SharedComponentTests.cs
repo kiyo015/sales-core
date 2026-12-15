@@ -22,7 +22,7 @@ public class SharedComponentTests : BunitContext
 
         var menu = Render<NavMenu>();
 
-        Assert.Equal(["トップ", "見積", "受注", "請求書", "入金", "売掛金の残高", "得意先", "商品", "得意先別単価", "倉庫", "仕入先", "仕入単価", "在庫", "棚卸"], menu.FindAll("a").Select(a => a.TextContent));
+        Assert.Equal(["トップ", "見積", "受注", "請求書", "入金", "売掛金の残高", "得意先", "商品", "得意先別単価", "倉庫", "仕入先", "仕入単価", "発注", "在庫", "棚卸"], menu.FindAll("a").Select(a => a.TextContent));
     }
 
     [Fact]

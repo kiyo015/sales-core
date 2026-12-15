@@ -38,7 +38,7 @@ public sealed class InventoryUseCases(IDbContextFactory<SalesCoreDbContext> sess
         var movements = await db.StockMovements.AsNoTracking()
             .Where(m => m.Warehouse.Code == warehouseCode && m.Product.Code == productCode)
             .OrderBy(m => m.MovedOn).ThenBy(m => m.Id)
-            // ponytail: 出荷の番号と棚卸は行ごとの相関サブクエリで引く。履歴が長い商品で遅くなったら、結合で引く形に直す(PR #41 の AIレビューの Minor 3)
+            // ponytail: 出荷・仕入の番号と棚卸は行ごとの相関サブクエリで引く。履歴が長い商品で遅くなったら、結合で引く形に直す(PR #41 の AIレビューの Minor 3)
             .Select(m => new
             {
                 m.MovedOn,
@@ -46,10 +46,11 @@ public sealed class InventoryUseCases(IDbContextFactory<SalesCoreDbContext> sess
                 m.Quantity,
                 Shipment = db.Shipments.Where(s => s.Lines.Any(l => l.Id == m.ShipmentLine!.Id)).Select(s => EF.Property<string>(s, "Number")).FirstOrDefault(),
                 Stocktake = db.Stocktakes.Where(s => s.Lines.Any(l => l.Id == m.StocktakeLine!.Id)).Select(s => (long?)s.Id).FirstOrDefault(),
+                Purchase = db.PurchaseRecords.Where(p => p.Lines.Any(l => l.Id == m.PurchaseRecordLine!.Id)).Select(p => EF.Property<string>(p, "Number")).FirstOrDefault(),
             })
             .ToListAsync();
         var balance = 0m;
-        return movements.Select(m => new StockMovementView(m.MovedOn, ReasonText(m.Reason), m.Quantity, balance += m.Quantity, m.Shipment, m.Stocktake)).ToList();
+        return movements.Select(m => new StockMovementView(m.MovedOn, ReasonText(m.Reason), m.Quantity, balance += m.Quantity, m.Shipment, m.Stocktake, m.Purchase)).ToList();
     }
 
     /// <summary>棚卸の一覧(棚卸日の新しい順、同じ日は後に始めた順)。</summary>

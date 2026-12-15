@@ -1,0 +1,153 @@
+@page "/purchase-orders/new"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject PurchaseOrderUseCases Purchasing
+@inject MasterUseCases Masters
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
+
+@* 発注の登録(2026-12-15)。登録できるのは購買と管理者(業務ルール集「役割」)。URL を直接開いた時も、入口と同じ表で拒む。
+   単価の欄には、仕入先・発注日・商品で、発注日に有効な仕入単価を入れ、書き換えられる。仕入単価が無ければ空で、入れないと送らない
+   (2026-12-15 本人の決定。見て確かめた単価で発注する。入れ方は受注の登録と共通の LinePricing)。
+   省いた仕入先・倉庫・発注日・数量は、そのまま送ってユースケースの理由を出す(発注日を 0001-01-01 にしない) *@
+
+<PageTitle>発注の登録</PageTitle>
+
+<h1>発注の登録</h1>
+
+<ErrorMessage Error="Error" />
+@if (repriced)
+{
+    <p role="status" class="repriced">単価を入れ直しました。確かめてから、もう一度登録してください。</p>
+}
+@if (Pricing.HandPriceReplaced)
+{
+    <p role="status" class="hand-repriced">手で直した単価を、仕入先・日付に合わせて入れ直しました。確かめてください。</p>
+}
+
+@if (Permissions.Allows(CurrentUser, Operation.ManagePurchaseOrder))
+{
+    <EditForm Model="form" OnSubmit="RegisterAsync" FormName="register-purchase-order">
+        <fieldset>
+            <legend>発注</legend>
+            <label>
+                仕入先
+                <InputSelect id="supplier" @bind-Value="form.SupplierCode" @bind-Value:after="Pricing.RepriceAllAsync">
+                    <option value="">（選ぶ）</option>
+                    @foreach (var supplier in suppliers)
+                    {
+                        <option value="@supplier.Code">@supplier.Code @supplier.Name</option>
+                    }
+                </InputSelect>
+            </label>
+            <label>
+                入荷する倉庫
+                <InputSelect id="warehouse" @bind-Value="form.WarehouseCode">
+                    <option value="">（選ぶ）</option>
+                    @foreach (var warehouse in warehouses)
+                    {
+                        <option value="@warehouse.Code">@warehouse.Code @warehouse.Name</option>
+                    }
+                </InputSelect>
+            </label>
+            <label>発注日 <InputDate id="ordered-on" @bind-Value="form.OrderedOn" @bind-Value:after="Pricing.RepriceAllAsync" /></label>
+        </fieldset>
+        <table>
+            <thead>
+                <tr><th>商品</th><th>数量</th><th>単価（円）</th><th></th></tr>
+            </thead>
+            <tbody>
+                @for (var i = 0; i < Pricing.Lines.Count; i++)
+                {
+                    var index = i;
+                    var line = Pricing.Lines[index];
+                    <tr>
+                        <td>
+                            <InputSelect id="@($"product-{index}")" @bind-Value="line.ProductCode" @bind-Value:after="() => Pricing.PriceAsync(line)">
+                                <option value="">（選ぶ）</option>
+                                @foreach (var product in products)
+                                {
+                                    <option value="@product.Code">@product.Code @product.Name（@product.Unit）</option>
+                                }
+                            </InputSelect>
+                        </td>
+                        <td><InputNumber id="@($"quantity-{index}")" @bind-Value="line.Quantity" ParsingErrorMessage="数量は数で入力してください。" /></td>
+                        <td><InputNumber id="@($"unit-cost-{index}")" @bind-Value="line.UnitPrice" ParsingErrorMessage="単価は数で入力してください。" /></td>
+                        <td>
+                            @if (Pricing.Lines.Count > 1)
+                            {
+                                <button type="button" class="remove-line" @onclick="() => Pricing.Lines.Remove(line)">明細を消す</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <button type="button" class="add-line" @onclick="() => Pricing.Lines.Add(new())">明細を足す</button>
+        @* 数でない入力と空の単価は送らずに止める(数量・単価の決まりは Domain が確かめる) *@
+        <ValidationSummary />
+        <button type="submit">登録</button>
+    </EditForm>
+}
+
+@code {
+    private IReadOnlyList<SupplierView> suppliers = [];
+    private IReadOnlyList<WarehouseView> warehouses = [];
+    private IReadOnlyList<ProductView> products = [];
+    private readonly Input form = new();
+    private FormCheck? check;
+    private LinePricing? pricing;
+    private bool repriced;
+
+    // 発注日を消した時は、どの日の仕入単価も引かない(空の単価になる。登録はユースケースが「発注日を入れる」で拒む)
+    private LinePricing Pricing => pricing ??= new(
+        () => (form.SupplierCode, form.OrderedOn ?? DateOnly.MinValue),
+        (supplier, product, on) => Purchasing.UnitCostForAsync(supplier, product, on),
+        RunAsync);
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        Permissions.Require(CurrentUser, Operation.ManagePurchaseOrder);
+        form.OrderedOn = Clock.Today(); // 日本時間の今日(サーバーのタイムゾーンに頼らない)
+        // 無効にしたマスタでは発注できない(ユースケースも拒む)ので、選択肢に出さない
+        suppliers = (await Masters.ListSuppliersAsync()).Where(s => s.IsActive).ToList();
+        warehouses = (await Masters.ListWarehousesAsync()).Where(w => w.IsActive).ToList();
+        products = (await Masters.ListProductsAsync()).Where(p => p.IsActive).ToList();
+    });
+
+    private async Task RegisterAsync(EditContext context)
+    {
+        // 押した時に見えていた単価で送る。待つ間に入れ直されたら、送らずに見せる
+        repriced = false;
+        if (!await Pricing.SettleAsync())
+        {
+            repriced = true;
+            return;
+        }
+        // 明細はリストなので、注釈([Required])での検証は届かない。空の単価はここで止める
+        check ??= new FormCheck(context, messages =>
+        {
+            foreach (var line in Pricing.Lines.Where(l => l.UnitPrice is null))
+            {
+                messages.Add(new FieldIdentifier(line, nameof(PricedLine.UnitPrice)), "単価を入力してください。");
+            }
+        });
+        if (!check.Run()) return; // 数量・単価が数でない、単価が空
+        PurchaseOrderView? order = null;
+        // 選ばなかった仕入先・倉庫・商品は空、数量は0で送り、ユースケースの理由をそのまま出す。単価は画面に出した値を指定して送る
+        await RunAsync(async () => order = await Purchasing.CreateAsync(new CreatePurchaseOrder(
+            form.SupplierCode ?? "",
+            form.WarehouseCode ?? "",
+            form.OrderedOn,
+            Pricing.Lines.Select(l => new CreatePurchaseOrderLine(l.ProductCode ?? "", l.Quantity ?? 0m, l.UnitPrice!.Value)).ToList())));
+        if (order is not null) Navigation.NavigateTo($"purchase-orders/{order.Id}");
+    }
+
+    private sealed class Input
+    {
+        public string? SupplierCode { get; set; }
+        public string? WarehouseCode { get; set; }
+        public DateOnly? OrderedOn { get; set; }
+    }
+}

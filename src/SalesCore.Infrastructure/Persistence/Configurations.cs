@@ -299,7 +299,8 @@ internal static class Configurations
 
     private static void PurchaseRecordLines(EntityTypeBuilder<PurchaseRecordLine> b)
     {
-        b.ToTable("purchase_record_lines");
+        // 数は0でなく、金額は0か数と同じ符号(黒伝は正、赤伝は負。単価0なら金額0。2026-12-15、PR #44 の AIレビューの Minor 3)
+        b.ToTable("purchase_record_lines", t => t.HasCheckConstraint("ck_purchase_record_lines_sign", "quantity <> 0 AND quantity * amount >= 0"));
         b.HasOne(l => l.GoodsReceiptLine).WithMany().HasForeignKey("GoodsReceiptLineId").IsRequired();
         b.HasOne(l => l.Product).WithMany().HasForeignKey("ProductId").IsRequired();
         b.Property(l => l.Quantity).HasPrecision(QuantityPrecision, QuantityScale);
