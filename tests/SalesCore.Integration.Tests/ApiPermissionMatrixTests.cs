@@ -85,6 +85,14 @@ public sealed class ApiPermissionMatrixTests : ApiTest
             ("GET /purchase-orders/{id:long}/receipts", $"/purchase-orders/{NoSuchId}/receipts", null),
             ("GET /goods-receipts/{id:long}", $"/goods-receipts/{NoSuchId}", null),
             ("GET /purchase-records/{id:long}", $"/purchase-records/{NoSuchId}", null),
+            ("GET /supplier-invoices/", "/supplier-invoices", null),
+            ("GET /supplier-invoices/{id:long}", $"/supplier-invoices/{NoSuchId}", null),
+        ],
+        ["仕入先の請求書の登録・照合"] =
+        [
+            ("POST /supplier-invoices/", "/supplier-invoices", new RegisterSupplierInvoice("NO-SUCH", "X", Day, [])),
+            ("POST /supplier-invoices/{id:long}/rematch", $"/supplier-invoices/{NoSuchId}/rematch", null),
+            ("POST /supplier-invoices/{id:long}/cancel", $"/supplier-invoices/{NoSuchId}/cancel", null),
         ],
         ["入荷・検収"] =
         [

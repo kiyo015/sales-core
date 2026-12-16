@@ -367,6 +367,36 @@ public sealed class GoodsReceiptApiTests(DatabaseFixture fixture) : ApiTest(fixt
 
     // 仕入明細の数は0でなく、金額は0か数と同じ符号(黒伝は正、赤伝は負)。Domain を通らない書き込みは検査制約が止める
     // (PR #44 の AIレビューの Minor 3)
+    // 検収済の入荷に誤った検収日を送っても、日付の 400 より先に「検収済」の 409(状態を先に確かめる。PR #45 の AIレビューの Minor 4)
+    [Fact]
+    public async Task 検収済の入荷に明日や入荷日の前日の検収日を送ると_日付の400より先に検収済の409を返す()
+    {
+        var api = await SeedAsync();
+        var receipt = await ReceiveAsync(api, await OrderAsync(api), Today, 10m, 0m);
+        await InspectAsync(api, receipt, Today, 10m);
+
+        var tomorrow = await AssertProblem(api, $"/goods-receipts/{receipt.Id}/inspect", HttpStatusCode.Conflict, Inspection(receipt, Today.AddDays(1), 10m));
+        var beforeReceived = await AssertProblem(api, $"/goods-receipts/{receipt.Id}/inspect", HttpStatusCode.Conflict, Inspection(receipt, D(6, 30), 10m));
+
+        Assert.Contains("検収済", tomorrow.Detail);
+        Assert.Contains("検収済", beforeReceived.Detail);
+    }
+
+    // 1つの入荷に元の仕入(赤伝でないもの)は1つ。Domain を通らない書き込みは部分一意インデックスが止める。赤伝は同じ入荷でも作れる
+    // (PR #45 の AIレビューの Minor 1。入荷の仕入を引く問い合わせが、黙ってどちらか1件を返さないように)
+    [Fact]
+    public async Task 同じ入荷に元の仕入をもう1つ作る書き込みは_部分一意インデックスが止め_赤伝は止めない()
+    {
+        var api = await SeedAsync();
+        var id = (await InspectAsync(api, await ReceiveAsync(api, await OrderAsync(api), Today, 10m, 0m), Today, 10m)).PurchaseRecordId;
+        await Send<PurchaseRecordView>(api, $"/purchase-records/{id}/cancel", expected: HttpStatusCode.Created);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => Db.Database.ExecuteSqlAsync(
+            $"INSERT INTO purchase_records (goods_receipt_id, supplier_id, recorded_on, is_cancelled, row_version) SELECT goods_receipt_id, supplier_id, recorded_on, false, 0 FROM purchase_records WHERE id = {id}"));
+
+        Assert.Equal(("23505", "IX_purchase_records_goods_receipt_id"), (error.SqlState, error.ConstraintName));
+    }
+
     [Theory]
     [InlineData("数を0")]
     [InlineData("金額を負")]

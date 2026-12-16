@@ -49,9 +49,14 @@ public sealed class GoodsReceipt
 
     /// <summary>
     /// 検収日は入荷日から日本時間の今日まで。ユースケースは棚卸の検査(409)より先に呼ぶ(日付の誤りを先に返す。出荷の確定と同じ順。PR #44 の AIレビューの Minor 5)。
+    /// 検収済なら、日付より先に止める(検収済の入荷に誤った日付を送っても 409。PR #45 の AIレビューの Minor 4)。
     /// </summary>
     public void EnsureCanInspectOn(DateOnly inspectedOn, DateOnly today)
     {
+        if (Status != GoodsReceiptStatus.Received)
+        {
+            throw new BusinessRuleException("検収済の入荷はもう検収できない。");
+        }
         if (inspectedOn < ReceivedOn)
         {
             throw new InvalidInputException($"検収日 {inspectedOn:yyyy-MM-dd} は、入荷日({ReceivedOn:yyyy-MM-dd})より前にできない。", nameof(inspectedOn));
@@ -71,10 +76,6 @@ public sealed class GoodsReceipt
     /// <param name="today">日本時間の今日。検収日はこの日まで。</param>
     public PurchaseRecord? Inspect(DateOnly inspectedOn, IEnumerable<AcceptedQuantity> lines, IReadOnlyDictionary<Product, TaxRate> taxRates, DateOnly today)
     {
-        if (Status != GoodsReceiptStatus.Received)
-        {
-            throw new BusinessRuleException("検収済の入荷はもう検収できない。");
-        }
         EnsureCanInspectOn(inspectedOn, today);
         var list = lines.ToList();
         if (list.Count != _lines.Count || list.Any(l => !_lines.Contains(l.Line)) || list.Select(l => l.Line).Distinct().Count() != list.Count)
@@ -186,6 +187,21 @@ public sealed class PurchaseRecord
 
     /// <summary>赤伝で打ち消された元の仕入。</summary>
     public bool IsCancelled { get; private set; }
+
+    /// <summary>照合した仕入先の請求書(照合済の請求書だけ。未照合なら null)。</summary>
+    public SupplierInvoice? SupplierInvoice { get; private set; }
+
+    public long? SupplierInvoiceId { get; private set; }
+
+    /// <summary>
+    /// 照合で数える日。赤伝は元の仕入の仕入日で数える(元が未照合なら同じ請求書で打ち消し合う。2026-12-16 本人の決定。
+    /// 入金の打ち消しと同じ)。赤伝の日付(<see cref="RecordedOn"/>)は取り消した日のまま。
+    /// </summary>
+    public DateOnly CountedOn => Reverses?.RecordedOn
+        ?? (ReversesId is null ? RecordedOn : throw new InvalidOperationException($"赤伝 {Id} の元の仕入を読み込んでいない。"));
+
+    /// <summary>照合済の仕入先の請求書を付ける(<see cref="SupplierInvoice"/> の照合だけが呼ぶ)。</summary>
+    internal void MatchTo(SupplierInvoice invoice) => SupplierInvoice = invoice;
 
     /// <summary>税抜金額の合計(赤伝は負)。</summary>
     public Money Amount => _lines.Aggregate(Money.Zero, (total, line) => total + line.Amount);

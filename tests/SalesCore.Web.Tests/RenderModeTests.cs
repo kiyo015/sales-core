@@ -43,6 +43,6 @@ public class RenderModeTests
     [Fact]
     public void 調べ方の確認_マスタと見積と受注と入金と売掛金と在庫と発注の画面が見つかる()
     {
-        Assert.Equal(["CustomerPrices", "Customers", "InvoiceDetail", "InvoiceList", "MonthlyClosingDetail", "MonthlyClosingList", "NewInvoice", "NewPurchaseOrder", "NewQuotation", "NewReceipt", "NewSalesOrder", "NewShipment", "Products", "PurchaseOrderDetail", "PurchaseOrders", "QuotationDetail", "QuotationList", "ReceiptDetail", "ReceiptList", "ReceivableHistory", "SalesOrderDetail", "SalesOrders", "StockHistory", "Stocks", "StocktakeDetail", "StocktakeList", "SupplierPrices", "Suppliers", "Warehouses"], OperationPages().Select(p => p.Name).Order());
+        Assert.Equal(["CustomerPrices", "Customers", "InvoiceDetail", "InvoiceList", "MonthlyClosingDetail", "MonthlyClosingList", "NewInvoice", "NewPurchaseOrder", "NewQuotation", "NewReceipt", "NewSalesOrder", "NewShipment", "NewSupplierInvoice", "Products", "PurchaseOrderDetail", "PurchaseOrders", "QuotationDetail", "QuotationList", "ReceiptDetail", "ReceiptList", "ReceivableHistory", "SalesOrderDetail", "SalesOrders", "StockHistory", "Stocks", "StocktakeDetail", "StocktakeList", "SupplierInvoiceDetail", "SupplierInvoices", "SupplierPrices", "Suppliers", "Warehouses"], OperationPages().Select(p => p.Name).Order());
     }
 }

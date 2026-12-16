@@ -49,6 +49,9 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
             modelBuilder.HasSequence("shipment_number_seq")
                 .HasMax(999999L);
 
+            modelBuilder.HasSequence("supplier_invoice_number_seq")
+                .HasMax(999999L);
+
             modelBuilder.Entity("SalesCore.Domain.Customer", b =>
                 {
                     b.Property<long>("Id")
@@ -857,6 +860,10 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("supplier_id");
 
+                    b.Property<long?>("SupplierInvoiceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("supplier_invoice_id");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -870,7 +877,9 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("GoodsReceiptId");
+                    b.HasIndex("GoodsReceiptId")
+                        .IsUnique()
+                        .HasFilter("reverses_id IS NULL");
 
                     b.HasIndex("Number")
                         .IsUnique();
@@ -879,6 +888,8 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.HasIndex("SupplierId");
+
+                    b.HasIndex("SupplierInvoiceId");
 
                     b.ToTable("purchase_records", (string)null);
                 });
@@ -2132,6 +2143,153 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SalesCore.Domain.SupplierInvoice", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateOnly>("ClosingDate")
+                        .HasColumnType("date")
+                        .HasColumnName("closing_date");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("number")
+                        .HasDefaultValueSql("'SI-' || lpad(nextval('supplier_invoice_number_seq')::text, 6, '0')");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<long>("SupplierId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<string>("SupplierInvoiceNumber")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("supplier_invoice_number");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(15)
+                        .HasColumnType("numeric(15,0)")
+                        .HasColumnName("total_amount");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("SupplierId", "ClosingDate")
+                        .IsUnique()
+                        .HasFilter("status <> 'Cancelled'");
+
+                    b.HasIndex("SupplierId", "SupplierInvoiceNumber")
+                        .IsUnique();
+
+                    b.ToTable("supplier_invoices", (string)null);
+                });
+
+            modelBuilder.Entity("SalesCore.Domain.SupplierInvoiceTaxLine", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<long>("SupplierInvoiceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("supplier_invoice_id");
+
+                    b.Property<decimal>("TaxAmount")
+                        .HasPrecision(15)
+                        .HasColumnType("numeric(15,0)")
+                        .HasColumnName("tax_amount");
+
+                    b.Property<decimal>("TaxRate")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("tax_rate");
+
+                    b.Property<decimal>("TaxableAmount")
+                        .HasPrecision(15)
+                        .HasColumnType("numeric(15,0)")
+                        .HasColumnName("taxable_amount");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SupplierInvoiceId", "TaxRate")
+                        .IsUnique();
+
+                    b.ToTable("supplier_invoice_tax_lines", (string)null);
+                });
+
             modelBuilder.Entity("SalesCore.Domain.SupplierPrice", b =>
                 {
                     b.Property<long>("Id")
@@ -2577,11 +2735,18 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("SalesCore.Domain.SupplierInvoice", "SupplierInvoice")
+                        .WithMany("PurchaseRecords")
+                        .HasForeignKey("SupplierInvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("GoodsReceipt");
 
                     b.Navigation("Reverses");
 
                     b.Navigation("Supplier");
+
+                    b.Navigation("SupplierInvoice");
                 });
 
             modelBuilder.Entity("SalesCore.Domain.PurchaseRecordLine", b =>
@@ -2891,6 +3056,26 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                     b.Navigation("Product");
                 });
 
+            modelBuilder.Entity("SalesCore.Domain.SupplierInvoice", b =>
+                {
+                    b.HasOne("SalesCore.Domain.Supplier", "Supplier")
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Supplier");
+                });
+
+            modelBuilder.Entity("SalesCore.Domain.SupplierInvoiceTaxLine", b =>
+                {
+                    b.HasOne("SalesCore.Domain.SupplierInvoice", null)
+                        .WithMany("TaxLines")
+                        .HasForeignKey("SupplierInvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SalesCore.Domain.SupplierPrice", b =>
                 {
                     b.HasOne("SalesCore.Domain.Product", "Product")
@@ -2976,6 +3161,13 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("SalesCore.Domain.Stocktake", b =>
                 {
                     b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("SalesCore.Domain.SupplierInvoice", b =>
+                {
+                    b.Navigation("PurchaseRecords");
+
+                    b.Navigation("TaxLines");
                 });
 #pragma warning restore 612, 618
         }

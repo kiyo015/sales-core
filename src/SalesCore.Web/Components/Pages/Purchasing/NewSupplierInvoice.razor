@@ -1,0 +1,104 @@
+@page "/supplier-invoices/new"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject SupplierInvoiceUseCases Invoices
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+
+@* 仕入先の請求書の登録(2026-12-16)。登録できるのは経理と管理者(業務ルール集「役割」)。URL を直接開いた時も、入口と同じ表で拒む。
+   締め日の初期値は、選んだ仕入先の今日以前で最も近い締め日(販売の締め請求と同じ)。
+   税率の行は 10% と 8% の2行で額は空で始め、税抜額か消費税を入れた行だけ送る。税率は書き換えられ、行も足せる(同じ日の本人の決定)。
+   省いた仕入先・番号・締め日・税率・額は、そのまま送ってユースケースの理由を出す *@
+
+<PageTitle>仕入先の請求書の登録</PageTitle>
+
+<h1>仕入先の請求書の登録</h1>
+
+<ErrorMessage Error="Error" />
+
+@if (suppliers is not null)
+{
+    <EditForm Model="form" OnSubmit="RegisterAsync" FormName="register-supplier-invoice">
+        <fieldset>
+            <legend>請求書</legend>
+            <label>
+                仕入先
+                <InputSelect id="supplier" @bind-Value="form.SupplierCode" @bind-Value:after="SetLatestClosingDate">
+                    <option value="">（選ぶ）</option>
+                    @foreach (var supplier in suppliers)
+                    {
+                        <option value="@supplier.Code">@supplier.Code @supplier.Name@(supplier.IsActive ? "" : "（無効）")</option>
+                    }
+                </InputSelect>
+            </label>
+            <label>仕入先の請求書番号 <InputText id="supplier-invoice-number" @bind-Value="form.SupplierInvoiceNumber" /></label>
+            <label>締め日 <InputDate id="closing-date" @bind-Value="form.ClosingDate" ParsingErrorMessage="締め日は日付で入力してください。" /></label>
+        </fieldset>
+        <table>
+            <thead>
+                <tr><th>税率（%）</th><th>税抜額（円）</th><th>消費税（円）</th></tr>
+            </thead>
+            <tbody>
+                @for (var i = 0; i < lines.Count; i++)
+                {
+                    var index = i;
+                    var line = lines[index];
+                    <tr>
+                        <td><InputNumber id="@($"rate-{index}")" @bind-Value="line.TaxRate" ParsingErrorMessage="税率は数で入力してください。" /></td>
+                        <td><InputNumber id="@($"taxable-{index}")" @bind-Value="line.TaxableAmount" ParsingErrorMessage="税抜額は数で入力してください。" /></td>
+                        <td><InputNumber id="@($"tax-{index}")" @bind-Value="line.TaxAmount" ParsingErrorMessage="消費税は数で入力してください。" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <button type="button" class="add-line" @onclick="() => lines.Add(new())">税率の行を足す</button>
+        <ValidationSummary />
+        <button type="submit">登録して照合する</button>
+    </EditForm>
+}
+
+<p><a href="supplier-invoices">仕入先の請求書の一覧へ</a></p>
+
+@code {
+    private IReadOnlyList<SupplierClosingView>? suppliers;
+    private readonly Input form = new();
+    private readonly List<Line> lines = [new() { TaxRate = 10m }, new() { TaxRate = 8m }];
+    private FormCheck? check;
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        Permissions.Require(CurrentUser, Operation.MatchSupplierInvoice);
+        suppliers = await Invoices.ListSuppliersAsync();
+    });
+
+    private void SetLatestClosingDate() =>
+        form.ClosingDate = suppliers?.FirstOrDefault(s => s.Code == form.SupplierCode)?.LatestClosingDate;
+
+    private async Task RegisterAsync(EditContext context)
+    {
+        check ??= new FormCheck(context, _ => { });
+        if (!check.Run()) return; // 数や日付として読めない入力は送らない
+        SupplierInvoiceView? invoice = null;
+        await RunAsync(async () => invoice = await Invoices.RegisterAsync(new RegisterSupplierInvoice(
+            form.SupplierCode ?? "",
+            form.SupplierInvoiceNumber ?? "",
+            form.ClosingDate,
+            lines.Where(l => l.TaxableAmount is not null || l.TaxAmount is not null)
+                .Select(l => new SupplierInvoiceTaxLineInput(l.TaxRate, l.TaxableAmount, l.TaxAmount)).ToList())));
+        if (invoice is not null) Navigation.NavigateTo($"supplier-invoices/{invoice.Id}");
+    }
+
+    private sealed class Input
+    {
+        public string? SupplierCode { get; set; }
+        public string? SupplierInvoiceNumber { get; set; }
+        public DateOnly? ClosingDate { get; set; }
+    }
+
+    private sealed class Line
+    {
+        public decimal? TaxRate { get; set; }
+        public decimal? TaxableAmount { get; set; }
+        public decimal? TaxAmount { get; set; }
+    }
+}

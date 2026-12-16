@@ -1,0 +1,142 @@
+@page "/supplier-invoices/{Id:long}"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject SupplierInvoiceUseCases Invoices
+@inject ICurrentUser CurrentUser
+
+@* 仕入先の請求書の詳細(2026-12-16)。不一致なら差額と理由を出し、経理・管理者に照合し直しと取消のボタンを出す。
+   不一致の差額と仕入は、今照合したらどうなるか(読むたびに比べ直す)。照合済は照合した仕入を出す。
+   隠すのは使い勝手のためで、守りはユースケースの入口(開いた後にほかの人が状態を変えていれば、押しても 409) *@
+
+<PageTitle>仕入先の請求書</PageTitle>
+
+<h1>仕入先の請求書 @invoice?.Number</h1>
+
+<ErrorMessage Error="Error" />
+@if (done is not null)
+{
+    <p role="status">@done</p>
+}
+
+@if (invoice is not null)
+{
+    var unmatched = invoice.Status == "Unmatched";
+    <dl>
+        <dt>状態</dt>
+        <dd class="status">@SupplierInvoiceStatusText.Of(invoice.Status)</dd>
+        <dt>仕入先</dt>
+        <dd>@invoice.SupplierCode</dd>
+        <dt>仕入先の請求書番号</dt>
+        <dd>@invoice.SupplierInvoiceNumber</dd>
+        <dt>締め日</dt>
+        <dd>@invoice.ClosingDate.ToString("yyyy-MM-dd")</dd>
+        <dt>請求額</dt>
+        <dd class="amount">@invoice.TotalAmount.ToString("#,0") 円</dd>
+    </dl>
+
+    @if (invoice.Reason is not null)
+    {
+        <p class="reason">@invoice.Reason</p>
+    }
+    else if (unmatched)
+    {
+        <p class="will-match">今の仕入とは一致します。照合し直すと照合済になります。</p>
+    }
+
+    @if (invoice.Differences.Count > 0)
+    {
+        <table class="differences">
+            <caption>差額（請求書 − 仕入）</caption>
+            <thead>
+                <tr><th>税率</th><th>税抜額 請求書（円）</th><th>税抜額 仕入（円）</th><th>差</th><th>消費税 請求書（円）</th><th>消費税 仕入（円）</th><th>差</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var d in invoice.Differences)
+                {
+                    <tr>
+                        <td>@Rate(d.TaxRate)</td>
+                        <td class="amount">@d.InvoiceTaxable.ToString("#,0")</td>
+                        <td class="amount">@d.PurchaseTaxable.ToString("#,0")</td>
+                        <td class="amount">@((d.InvoiceTaxable - d.PurchaseTaxable).ToString("#,0"))</td>
+                        <td class="amount">@d.InvoiceTax.ToString("#,0")</td>
+                        <td class="amount">@d.PurchaseTax.ToString("#,0")</td>
+                        <td class="amount">@((d.InvoiceTax - d.PurchaseTax).ToString("#,0"))</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <table class="tax-lines">
+        <caption>請求書の税率ごとの額</caption>
+        <thead>
+            <tr><th>税率</th><th>税抜額（円）</th><th>消費税（円）</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var line in invoice.TaxLines)
+            {
+                <tr>
+                    <td>@Rate(line.TaxRate)</td>
+                    <td class="amount">@line.TaxableAmount.ToString("#,0")</td>
+                    <td class="amount">@line.TaxAmount.ToString("#,0")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (invoice.PurchaseNumbers.Count > 0)
+    {
+        <h2>@(unmatched ? "今照合したら入る仕入" : "照合した仕入")</h2>
+        <ul class="purchases">
+            @foreach (var number in invoice.PurchaseNumbers)
+            {
+                <li>@number</li>
+            }
+        </ul>
+    }
+
+    @if (unmatched && Permissions.Allows(CurrentUser, Operation.MatchSupplierInvoice))
+    {
+        <button type="button" class="rematch" @onclick="RematchAsync">照合し直す</button>
+        <button type="button" class="cancel" @onclick="CancelAsync">取り消す</button>
+    }
+}
+
+<p><a href="supplier-invoices">仕入先の請求書の一覧へ</a></p>
+
+@code {
+    [Parameter]
+    public long Id { get; set; }
+
+    private SupplierInvoiceView? invoice;
+    private string? done;
+
+    protected override Task OnParametersSetAsync() => RunAsync(async () => invoice = await Invoices.GetAsync(Id));
+
+    private static string Rate(decimal rate) => $"{rate:0.##}%";
+
+    private Task RematchAsync() => ChangeAsync(async () =>
+    {
+        var rematched = await Invoices.RematchAsync(Id);
+        return $"{rematched.Number} を照合し直しました（{SupplierInvoiceStatusText.Of(rematched.Status)}）。";
+    });
+
+    private Task CancelAsync() => ChangeAsync(async () => $"{(await Invoices.CancelAsync(Id)).Number} を取り消しました。");
+
+    // 操作の後も、拒まれた時(ほかの人が先に変えた など)も読み直して、今の状態とボタンを出す
+    private Task ChangeAsync(Func<Task<string>> change)
+    {
+        done = null;
+        return RunAsync(async () =>
+        {
+            try
+            {
+                done = await change();
+            }
+            finally
+            {
+                invoice = await Invoices.GetAsync(Id);
+            }
+        });
+    }
+}
