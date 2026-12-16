@@ -24,7 +24,7 @@ internal static class Configurations
     private const string SalesOrderNumbers = "sales_order_number_seq", ShipmentNumbers = "shipment_number_seq", SalesRecordNumbers = "sales_record_number_seq";
     private const string InvoiceNumbers = "invoice_number_seq", QuotationNumbers = "quotation_number_seq", ReceiptNumbers = "receipt_number_seq";
     private const string PurchaseOrderNumbers = "purchase_order_number_seq", GoodsReceiptNumbers = "goods_receipt_number_seq";
-    private const string PurchaseRecordNumbers = "purchase_record_number_seq";
+    private const string PurchaseRecordNumbers = "purchase_record_number_seq", SupplierInvoiceNumbers = "supplier_invoice_number_seq";
 
     public static void Apply(ModelBuilder modelBuilder)
     {
@@ -47,7 +47,7 @@ internal static class Configurations
     private static void ApplyTables(ModelBuilder modelBuilder)
     {
         // 上限は6桁。lpad は桁を超えると切り詰めて番号が重なるので、その前にシーケンスの側で止める
-        foreach (var sequence in new[] { SalesOrderNumbers, ShipmentNumbers, SalesRecordNumbers, InvoiceNumbers, QuotationNumbers, ReceiptNumbers, PurchaseOrderNumbers, GoodsReceiptNumbers, PurchaseRecordNumbers })
+        foreach (var sequence in new[] { SalesOrderNumbers, ShipmentNumbers, SalesRecordNumbers, InvoiceNumbers, QuotationNumbers, ReceiptNumbers, PurchaseOrderNumbers, GoodsReceiptNumbers, PurchaseRecordNumbers, SupplierInvoiceNumbers })
         {
             modelBuilder.HasSequence<long>(sequence).HasMax(999999);
         }
@@ -69,6 +69,8 @@ internal static class Configurations
         GoodsReceiptLines(modelBuilder.Entity<GoodsReceiptLine>());
         PurchaseRecords(modelBuilder.Entity<PurchaseRecord>());
         PurchaseRecordLines(modelBuilder.Entity<PurchaseRecordLine>());
+        SupplierInvoices(modelBuilder.Entity<SupplierInvoice>());
+        SupplierInvoiceTaxLines(modelBuilder.Entity<SupplierInvoiceTaxLine>());
         Quotations(modelBuilder.Entity<Quotation>());
         QuotationLines(modelBuilder.Entity<QuotationLine>());
         SalesOrders(modelBuilder.Entity<SalesOrder>());
@@ -295,6 +297,29 @@ internal static class Configurations
         b.HasOne(r => r.Supplier).WithMany().HasForeignKey("SupplierId").IsRequired();
         b.HasOne(r => r.Reverses).WithOne().HasForeignKey<PurchaseRecord>(r => r.ReversesId);
         b.HasMany(r => r.Lines).WithOne().HasForeignKey("PurchaseRecordId").IsRequired();
+        // 1つの入荷に元の仕入(赤伝でないもの)は1つ。検収は1度だけ(2026-12-16、PR #45 の AIレビューの Minor 1)
+        b.HasIndex("GoodsReceiptId").IsUnique().HasFilter("reverses_id IS NULL");
+    }
+
+    // 仕入先の請求書(2026-12-16 本人の決定)。番号は SI-000001。仕入先の請求書番号は仕入先ごとに一意(取り消したものも含む)、
+    // 同じ仕入先・同じ締め日は取り消したものを除き1枚。照合済の時だけ、照合した仕入の supplier_invoice_id が付く(販売の請求書と同じ形)
+    private static void SupplierInvoices(EntityTypeBuilder<SupplierInvoice> b)
+    {
+        b.ToTable("supplier_invoices");
+        Number(b, "SI", SupplierInvoiceNumbers);
+        b.HasOne(i => i.Supplier).WithMany().HasForeignKey("SupplierId").IsRequired();
+        b.Property(i => i.SupplierInvoiceNumber).HasMaxLength(50);
+        b.Property(i => i.Status).HasConversion<string>().HasMaxLength(20);
+        b.HasIndex("SupplierId", nameof(SupplierInvoice.SupplierInvoiceNumber)).IsUnique();
+        b.HasIndex("SupplierId", nameof(SupplierInvoice.ClosingDate)).IsUnique().HasFilter("status <> 'Cancelled'");
+        b.HasMany(i => i.TaxLines).WithOne().HasForeignKey("SupplierInvoiceId").IsRequired();
+        b.HasMany(i => i.PurchaseRecords).WithOne(r => r.SupplierInvoice).HasForeignKey(r => r.SupplierInvoiceId);
+    }
+
+    private static void SupplierInvoiceTaxLines(EntityTypeBuilder<SupplierInvoiceTaxLine> b)
+    {
+        b.ToTable("supplier_invoice_tax_lines");
+        b.HasIndex("SupplierInvoiceId", nameof(SupplierInvoiceTaxLine.TaxRate)).IsUnique(); // 同じ税率は1行
     }
 
     private static void PurchaseRecordLines(EntityTypeBuilder<PurchaseRecordLine> b)

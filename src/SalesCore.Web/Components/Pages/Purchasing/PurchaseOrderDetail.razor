@@ -185,7 +185,8 @@
     // 入れた行だけ送る。全部空なら空の明細で送り、ユースケースの理由を出す
     private Task ReceiveAsync() => ChangeAsync(async () =>
     {
-        var lines = order!.Lines.Where(l => receiving[l.Id] is not null).Select(l => new ReceiveGoodsLine(l.Id, receiving[l.Id]!.Value)).ToList();
+        // 欄を出している行(残りがある行)だけ送る。拒まれた後の読み直しで欄が消えた行の値は送らない(PR #45 の AIレビューの Minor 2)
+        var lines = order!.Lines.Where(l => l.RemainingQuantity > 0m && receiving[l.Id] is not null).Select(l => new ReceiveGoodsLine(l.Id, receiving[l.Id]!.Value)).ToList();
         var receipt = await Purchasing.ReceiveAsync(Id, new ReceiveGoods(receivedOn, lines));
         receiving.Clear();
         return $"{receipt.Number} を入荷しました。";

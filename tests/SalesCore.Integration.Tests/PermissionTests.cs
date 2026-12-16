@@ -106,7 +106,7 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             ("MasterUseCases.RegisterCustomerPriceAsync", u => u.Masters.RegisterCustomerPriceAsync(new RegisterCustomerPrice("", "", 0m, Day, null))),
             ("MasterUseCases.InvalidateCustomerPriceAsync", u => u.Masters.InvalidateCustomerPriceAsync(NoSuchId)),
         ],
-        // 段階4。2026-12-07 に仕入先と仕入単価、2026-12-08 に在庫と棚卸、2026-12-11 に発注、2026-12-14 に入荷と仕入を作った。仕入先の請求書・支払・買掛金の残高の参照はまだ無い
+        // 段階4。2026-12-07 に仕入先と仕入単価、2026-12-08 に在庫と棚卸、2026-12-11 に発注、2026-12-14 に入荷と仕入を作った。2026-12-16 に仕入先の請求書を作った。支払・買掛金の残高の参照はまだ無い
         ["仕入先・仕入単価・在庫・棚卸・発注・入荷・仕入・仕入先の請求書・支払・買掛金の残高の参照"] =
         [
             ("MasterUseCases.ListSuppliersAsync", u => u.Masters.ListSuppliersAsync()),
@@ -121,6 +121,17 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             ("PurchaseOrderUseCases.GetReceiptAsync", u => u.PurchaseOrders.GetReceiptAsync(NoSuchId)),
             ("PurchaseOrderUseCases.GetPurchaseRecordAsync", u => u.PurchaseOrders.GetPurchaseRecordAsync(NoSuchId)),
             ("PurchaseOrderUseCases.ListPurchaseRecordsAsync", u => u.PurchaseOrders.ListPurchaseRecordsAsync(NoSuchId)), // 発注の詳細の画面(2026-12-15)
+            ("SupplierInvoiceUseCases.ListAsync", u => u.SupplierInvoices.ListAsync()), // 2026-12-16
+            ("SupplierInvoiceUseCases.GetAsync", u => u.SupplierInvoices.GetAsync(NoSuchId)),
+        ],
+        // 2026-12-16 に作った(役割は 2026-12-03 本人の決定。照合と支払は経理)。照合し直しと不一致の取消も同じ行。
+        // 検査を通れば、入力の誤り(空の仕入先)・無い id で止まる(何も変えない)
+        ["仕入先の請求書の登録・照合"] =
+        [
+            ("SupplierInvoiceUseCases.RegisterAsync", u => u.SupplierInvoices.RegisterAsync(new RegisterSupplierInvoice("", "", Day, []))),
+            ("SupplierInvoiceUseCases.RematchAsync", u => u.SupplierInvoices.RematchAsync(NoSuchId)),
+            ("SupplierInvoiceUseCases.CancelAsync", u => u.SupplierInvoices.CancelAsync(NoSuchId)),
+            ("SupplierInvoiceUseCases.ListSuppliersAsync", u => u.SupplierInvoices.ListSuppliersAsync()), // 登録の画面の仕入先と締め日
         ],
         // 2026-12-14 に作った(役割は 2026-12-03 本人の決定)。検査を通れば、無い id で止まる(何も変えない)
         ["入荷・検収"] =
@@ -164,7 +175,7 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         ],
     };
 
-    private sealed record UseCaseSet(SalesOrderUseCases Orders, InvoiceUseCases Invoices, MasterUseCases Masters, QuotationUseCases Quotations, ReceiptUseCases Receipts, MonthlyClosingUseCases Months, InventoryUseCases Inventory, PurchaseOrderUseCases PurchaseOrders);
+    private sealed record UseCaseSet(SalesOrderUseCases Orders, InvoiceUseCases Invoices, MasterUseCases Masters, QuotationUseCases Quotations, ReceiptUseCases Receipts, MonthlyClosingUseCases Months, InventoryUseCases Inventory, PurchaseOrderUseCases PurchaseOrders, SupplierInvoiceUseCases SupplierInvoices);
 
     // 表にあるが、まだユースケースが無い行(作った日に UseCasesByRow へ移す)
     private static readonly string[] RowsWithoutUseCases =
@@ -173,8 +184,7 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         "返品", // 返品の API・画面はまだ無い
         "利用者の管理",
         // 段階4の行(2026-12-04 に足した。作る日に UseCasesByRow へ移す。仕入先・仕入単価の2行は 2026-12-07、棚卸は 2026-12-08、発注は 2026-12-11、
-        // 入荷・検収は 2026-12-14 に移した。仕入の取消は 2026-12-14 に本人に聞いて足し、同じ日に作った)
-        "仕入先の請求書の登録・照合",
+        // 入荷・検収は 2026-12-14、仕入先の請求書の登録・照合は 2026-12-16 に移した。仕入の取消は 2026-12-14 に本人に聞いて足し、同じ日に作った)
         "支払の登録・取消",
     ];
 
@@ -220,7 +230,8 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
                         new ReceiptUseCases(Sessions(user), user, TimeProvider.System),
                         new MonthlyClosingUseCases(Sessions(user), TimeProvider.System, user),
                         new InventoryUseCases(Sessions(user), TimeProvider.System, user),
-                        new PurchaseOrderUseCases(Sessions(user), user, TimeProvider.System))));
+                        new PurchaseOrderUseCases(Sessions(user), user, TimeProvider.System),
+                        new SupplierInvoiceUseCases(Sessions(user), user, TimeProvider.System))));
                     checkedCount++;
                     if (actual != expected) mismatches.Add($"{user} × {name}(「{row}」): 期待 {expected}、実際 {actual}");
                 }

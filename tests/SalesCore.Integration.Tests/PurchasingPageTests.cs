@@ -106,6 +106,33 @@ public class PurchasingPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         form.WaitForAssertion(() => Assert.Equal("80.00", form.Find("#unit-cost-0").GetAttribute("value")), Wait);
     }
 
+    // 手で入れた単価も、仕入先・発注日を変えると仕入単価で入れ直して知らせる。仕入単価の無い商品は空に戻る
+    // (受注の登録と同じ。業務ルール集「5.」の画面。PR #45 の AIレビューの Minor 3)
+    [Fact]
+    public async Task 手で入れた単価は発注日を変えると仕入単価で入れ直して知らせ_仕入単価の無い商品は空に戻る()
+    {
+        await SeedAsync();
+        var form = Open<NewPurchaseOrder>(Roles.Purchasing);
+        form.WaitForAssertion(() => Assert.NotEmpty(form.FindAll("#supplier option[value=S001]")), Wait);
+        Type(form, "#supplier", "S001");
+        Type(form, "#product-0", "P001");
+        form.WaitForAssertion(() => Assert.Equal("80.00", form.Find("#unit-cost-0").GetAttribute("value")), Wait);
+        Type(form, "#unit-cost-0", "70");
+        Press(form, "button.add-line");
+        // お茶は仕入単価が無い。仮の値を入れてから選び、問い合わせが空に戻すのを待つ(終わる前に次の問い合わせを始めると、テストの1本の接続で衝突する)
+        Type(form, "#unit-cost-1", "1");
+        Type(form, "#product-1", "P002");
+        form.WaitForAssertion(() => Assert.Equal("", form.Find("#unit-cost-1").GetAttribute("value") ?? ""), Wait);
+        Type(form, "#unit-cost-1", "33.33");
+        Assert.Empty(form.FindAll(".hand-repriced"));
+
+        Type(form, "#ordered-on", "2030-06-30");
+
+        form.WaitForAssertion(() => Assert.Equal(("80.00", ""),
+            (form.Find("#unit-cost-0").GetAttribute("value"), form.Find("#unit-cost-1").GetAttribute("value") ?? "")), Wait);
+        Assert.Single(form.FindAll(".hand-repriced"));
+    }
+
     // 省いた入力は送って、ユースケースの理由を出す(発注日を 0001-01-01 にしない)
     [Theory]
     [InlineData("#ordered-on", "発注日を入れる。")]
@@ -282,6 +309,29 @@ public class PurchasingPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
     {
         Assert.Equal(Enum.GetNames<PurchaseOrderStatus>().Order(), PurchaseOrderStatusText.Labels.Keys.Order());
         Assert.Equal(Enum.GetNames<GoodsReceiptStatus>().Order(), GoodsReceiptStatusText.Labels.Keys.Order());
+    }
+
+    // 拒まれた後の読み直しで、ほかの人が入荷し切った行の欄は消える。消えた欄に残った値は送らない(PR #45 の AIレビューの Minor 2)
+    [Fact]
+    public async Task ほかの人が入荷し切って欄が消えた行の値は_次の入荷で送らない()
+    {
+        var id = await OrderAsync();
+        var detail = Detail(id, Roles.Purchasing);
+        Type(detail, "#receive-0", "1");
+        Type(detail, "#receive-1", "1");
+        var lines = (await Uses(Roles.Purchasing).GetAsync(id)).Lines;
+        await Uses(Roles.Purchasing).ReceiveAsync(id, new ReceiveGoods(Day, [new(lines[0].Id, 10m)])); // ほかの人がボルトを入荷し切った
+
+        Type(detail, "#received-on", "");
+        Press(detail, "button.receive");
+        detail.WaitForAssertion(() => Assert.Equal("入荷日を入れる。", detail.Find("[role=alert] p").TextContent.Trim()), Wait);
+        detail.WaitForAssertion(() => Assert.Empty(detail.FindAll("#receive-0")), Wait); // 読み直して、残り0の行の欄が消えた
+        Type(detail, "#received-on", "2030-07-01");
+        Press(detail, "button.receive");
+
+        detail.WaitForAssertion(() => Assert.Contains("を入荷しました", detail.Find("[role=status]").TextContent), Wait);
+        var receipts = await Uses(Roles.Purchasing).ListReceiptsAsync(id);
+        Assert.Equal(["P001 10", "P002 1"], receipts.Select(r => string.Join(",", r.Lines.Select(l => $"{l.ProductCode} {l.Quantity:0.###}"))));
     }
 
     public void Dispose() => _screen.Dispose();

@@ -340,8 +340,8 @@ erDiagram
     purchase_records ||--|{ purchase_record_lines : "明細"
     purchase_records |o--o| purchase_records : "赤伝が元伝を打ち消す"
     suppliers ||--o{ supplier_invoices : "請求してくる"
-    supplier_invoices ||--o{ supplier_invoice_matches : "照合"
-    purchase_records ||--o{ supplier_invoice_matches : "照合"
+    supplier_invoices ||--|{ supplier_invoice_tax_lines : "税率ごとの額(2026-12-16)"
+    supplier_invoices |o--o{ purchase_records : "照合済の時だけ照合した仕入"
     suppliers ||--o{ payments : "支払先"
     payments ||--o{ payment_allocations : "割当"
     supplier_invoices ||--o{ payment_allocations : "支払われる"
@@ -385,8 +385,9 @@ erDiagram
         bigint goods_receipt_id FK
         bigint supplier_id FK "発注の仕入先"
         bigint reverses_id FK "赤伝のとき元の仕入(一意)"
-        date recorded_on "仕入日(検収日。赤伝は取り消した日)"
+        date recorded_on "仕入日(検収日。赤伝は取り消した日。照合では赤伝を元の仕入日で数える)"
         boolean is_cancelled "赤伝で打ち消された"
+        bigint supplier_invoice_id FK "照合済の仕入先の請求書。未照合は NULL(2026-12-16)"
     }
     purchase_record_lines {
         bigint id PK
@@ -401,16 +402,18 @@ erDiagram
     supplier_invoices {
         bigint id PK
         bigint supplier_id FK
-        varchar supplier_invoice_number "仕入先が付けた請求書番号"
+        varchar number UK "自社の番号 SI-000001"
+        varchar supplier_invoice_number "仕入先が付けた請求書番号(仕入先ごとに一意。取り消したものも含む)"
         date closing_date "仕入先の締め日"
-        numeric total_amount "仕入先が請求してきた額"
-        varchar status "受領・照合済・不一致・支払済"
+        numeric total_amount "請求額(税率ごとの税抜額と消費税の合計)"
+        varchar status "照合済・不一致・取消(支払済は Day73)。同じ仕入先・締め日は取消を除き1枚"
     }
-    supplier_invoice_matches {
+    supplier_invoice_tax_lines {
         bigint id PK
         bigint supplier_invoice_id FK
-        bigint purchase_record_id FK
-        numeric amount "この仕入に対応づけた額"
+        numeric tax_rate "請求書の税率(1枚に同じ税率は1行)"
+        numeric taxable_amount "請求書の税抜額"
+        numeric tax_amount "請求書の消費税"
     }
     payments {
         bigint id PK
@@ -610,7 +613,7 @@ erDiagram
 | 締め日は得意先ごとに選ぶ（5/10/15/20/25/月末） | `customers.closing_day` |
 | 締め後の訂正は**翌月に赤黒** | `sales_records.reverses_id`。確定した請求書は変えない |
 | 承認は税抜100万円以上（基準額は設定で持つ） | `sales_order_approvals` |
-| **仕入先請求書と照合してから支払う** | `supplier_invoices`と`supplier_invoice_matches`を追加。支払は照合済みの請求書に割り当てる |
+| **仕入先請求書と照合してから支払う** | `supplier_invoices`と`supplier_invoice_tax_lines`を追加し、照合した仕入に `purchase_records.supplier_invoice_id` を付ける（2026-12-16。販売の請求書と売上と同じ形。`supplier_invoice_matches` は作らなかった）。支払は照合済みの請求書に割り当てる |
 
 ## まだ決めていないこと
 

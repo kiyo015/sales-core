@@ -154,6 +154,18 @@ purchaseRecords.MapPost("/{id:long}/cancel", async (long id, PurchaseOrderUseCas
     return Results.Created($"/purchase-records/{reversal.Id}", reversal);
 });
 
+// 仕入先の請求書(2026-12-16)。登録すると照合し、一致しなければ不一致で残して差額を理由に出す
+var supplierInvoices = app.MapGroup("/supplier-invoices").WithTags("仕入先の請求書");
+supplierInvoices.MapPost("/", async (RegisterSupplierInvoice request, SupplierInvoiceUseCases useCases) =>
+{
+    var invoice = await useCases.RegisterAsync(request);
+    return Results.Created($"/supplier-invoices/{invoice.Id}", invoice);
+});
+supplierInvoices.MapGet("/", (SupplierInvoiceUseCases useCases) => useCases.ListAsync());
+supplierInvoices.MapGet("/{id:long}", (long id, SupplierInvoiceUseCases useCases) => useCases.GetAsync(id));
+supplierInvoices.MapPost("/{id:long}/rematch", (long id, SupplierInvoiceUseCases useCases) => useCases.RematchAsync(id));
+supplierInvoices.MapPost("/{id:long}/cancel", (long id, SupplierInvoiceUseCases useCases) => useCases.CancelAsync(id));
+
 app.MapGet("/receivable-balances/{billingCustomerCode}", (string billingCustomerCode, MonthlyClosingUseCases useCases) =>
     useCases.GetHistoryAsync(billingCustomerCode)).WithTags("月次締め");
 

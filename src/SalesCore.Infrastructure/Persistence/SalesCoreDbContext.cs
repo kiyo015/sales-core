@@ -49,6 +49,8 @@ public sealed class SalesCoreDbContext(DbContextOptions<SalesCoreDbContext> opti
 
     public DbSet<PurchaseRecord> PurchaseRecords => Set<PurchaseRecord>();
 
+    public DbSet<SupplierInvoice> SupplierInvoices => Set<SupplierInvoice>();
+
     public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
 
     public DbSet<Shipment> Shipments => Set<Shipment>();
