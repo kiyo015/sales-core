@@ -157,6 +157,30 @@ public class SupplierInvoiceTests
         Assert.Contains("10%", twice.Message);
     }
 
+    // 額の列は numeric(15,0)。各額と請求額(合計)は15桁まで。超えれば入力の誤り(業務ルール集「1.」。PR #46 の AIレビューの Important)
+    [Theory]
+    // 行の額だけが16桁で、合計は15桁に収まる組(請求額の検査では止まらない。2026-12-16 の対照実験で、合計も16桁の組では行の検査を外しても通った)
+    [InlineData(999_999_999_999_999, 0, false)]
+    [InlineData(1_000_000_000_000_000, -1, true)]
+    [InlineData(-1_000_000_000_000_000, 1, true)]
+    [InlineData(-1, 1_000_000_000_000_000, true)]
+    public void 税抜額と消費税は15桁まで(long taxable, long tax, bool rejected)
+    {
+        var register = () => Register([L(10m, taxable, tax)]);
+
+        if (rejected) Assert.Contains("15桁", Assert.Throws<InvalidInputException>(register).Message);
+        else Assert.Equal(SupplierInvoiceStatus.Unmatched, register().Status);
+    }
+
+    [Fact]
+    public void 各行が15桁でも_請求額が15桁を超えれば止める()
+    {
+        var error = Assert.Throws<InvalidInputException>(() => Register([L(10m, 999_999_999_999_999m, 0m), L(8m, 1m, 0m)]));
+
+        Assert.Contains("請求額", error.Message);
+        Assert.Contains("15桁", error.Message);
+    }
+
     // ── 赤伝 ──
     // 赤伝は元の仕入日で数える(2026-12-16 本人の決定)。7/1 に取り消した 6/29 の仕入は、6/30 締めで元と打ち消し合う
     [Fact]

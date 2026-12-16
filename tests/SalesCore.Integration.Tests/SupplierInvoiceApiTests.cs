@@ -193,6 +193,8 @@ public sealed class SupplierInvoiceApiTests(DatabaseFixture fixture) : ApiTest(f
         Assert.Contains("消費税を入れる", await Rejected(Invoice("X", new SupplierInvoiceTaxLineInput(10m, 800m, null))));
         Assert.Contains("円単位", await Rejected(Invoice("X", L(10m, 800.5m, 80m))));
         Assert.Contains("円単位", await Rejected(Invoice("X", L(10m, 800m, 80.5m))));
+        Assert.Contains("15桁", await Rejected(Invoice("X", L(10m, 1_000_000_000_000_000m, -1m)))); // DB の桁あふれの 500 にしない(PR #46 の Important。合計は15桁に収まる)
+        Assert.Contains("請求額", await Rejected(Invoice("X", L(10m, 999_999_999_999_999m, 0m), L(8m, 1m, 0m)))); // 合計だけが16桁
         Assert.Contains("税率", await Rejected(Invoice("X", L(10.001m, 800m, 80m))));
         Assert.Contains("10%", await Rejected(Invoice("X", L(10m, 800m, 80m), L(10m, 1m, 0m))));
         Assert.Contains("2030-06-29", await Rejected(new RegisterSupplierInvoice("S001", "X", D(6, 29), [L(10m, 0m, 0m)])));

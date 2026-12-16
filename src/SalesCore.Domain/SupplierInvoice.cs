@@ -23,6 +23,9 @@ public sealed record SupplierInvoiceDifference(TaxRate Rate, Money InvoiceTaxabl
 /// </summary>
 public sealed class SupplierInvoice
 {
+    // 額の列は numeric(15,0)。超えると DB の桁あふれ(500)になるので、その前に入力の誤りとして止める(入金と同じ。PR #46 の AIレビューの Important)
+    private const decimal MaxYen = 999_999_999_999_999m;
+
     private readonly List<SupplierInvoiceTaxLine> _taxLines = [];
     private readonly List<PurchaseRecord> _purchaseRecords = [];
 
@@ -83,12 +86,25 @@ public sealed class SupplierInvoice
         {
             throw new InvalidInputException($"税率 {twice.Key} の行が2行以上ある。1枚の請求書に同じ税率は1行。", nameof(taxLines));
         }
+        foreach (var line in taxLines)
+        {
+            if (Math.Abs(line.TaxableAmount.Yen) > MaxYen || Math.Abs(line.TaxAmount.Yen) > MaxYen)
+            {
+                throw new InvalidInputException(
+                    $"{line.TaxRate} の税抜額({line.TaxableAmount.Yen:#,0} 円)と消費税({line.TaxAmount.Yen:#,0} 円)は15桁まで。", nameof(taxLines));
+            }
+        }
+        var total = taxLines.Aggregate(Money.Zero, (sum, l) => sum + l.TaxableAmount + l.TaxAmount);
+        if (Math.Abs(total.Yen) > MaxYen)
+        {
+            throw new InvalidInputException($"請求額({total.Yen:#,0} 円)は15桁まで。", nameof(taxLines));
+        }
         var invoice = new SupplierInvoice
         {
             Supplier = supplier,
             SupplierInvoiceNumber = number,
             ClosingDate = closingDate,
-            TotalAmount = taxLines.Aggregate(Money.Zero, (total, l) => total + l.TaxableAmount + l.TaxAmount),
+            TotalAmount = total,
         };
         invoice._taxLines.AddRange(taxLines);
         invoice.Match(unmatched);
