@@ -51,6 +51,8 @@ public sealed class SalesCoreDbContext(DbContextOptions<SalesCoreDbContext> opti
 
     public DbSet<SupplierInvoice> SupplierInvoices => Set<SupplierInvoice>();
 
+    public DbSet<Payment> Payments => Set<Payment>();
+
     public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
 
     public DbSet<Shipment> Shipments => Set<Shipment>();

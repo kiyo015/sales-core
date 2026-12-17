@@ -1,0 +1,106 @@
+@page "/payments/new"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject PaymentUseCases Payments
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
+
+@* 支払の登録(2026-12-17)。登録できるのは経理と管理者(業務ルール集「役割」)。URL を直接開いた時は、選択肢を読む問い合わせが同じ表で拒む。
+   仕入先を選ぶと、照合済で未払の請求書を充てる順(負の請求書が先、次に締め日の古い順)に出す。充てる先は選ばせない(2026-12-17 本人の決定。入金と同じ)。
+   照合済でない請求書は出さず、充てもしない。支払日の初期値は日本時間の今日で、今日より先にはできない(Domain が止める)。
+   支払期限は出すだけで、過ぎても止めない(2026-12-17 本人の決定)。支払日・支払額を空のまま送ると、ユースケースが「入れる」よう求める *@
+
+<PageTitle>支払の登録</PageTitle>
+
+<h1>支払の登録</h1>
+
+<ErrorMessage Error="Error" />
+
+@if (suppliers is not null)
+{
+    <EditForm Model="form" OnSubmit="RegisterAsync" FormName="register-payment">
+        <label>
+            仕入先
+            <InputSelect id="supplier" @bind-Value="form.SupplierCode" @bind-Value:after="ShowUnpaidAsync">
+                <option value="">（選ぶ）</option>
+                @foreach (var supplier in suppliers)
+                {
+                    <option value="@supplier.Code">@supplier.Code @supplier.Name@(supplier.IsActive ? "" : "（無効）")</option>
+                }
+            </InputSelect>
+        </label>
+        <label>支払日 <InputDate id="paid-on" @bind-Value="form.PaidOn" ParsingErrorMessage="支払日は日付で入力してください。" /></label>
+        <label>支払額（円） <InputNumber id="amount" @bind-Value="form.Amount" ParsingErrorMessage="支払額は数で入力してください。" /></label>
+        <ValidationSummary />
+        <button type="submit">登録</button>
+    </EditForm>
+
+    @if (unpaid is { Count: 0 })
+    {
+        <p class="no-unpaid">照合済で未払の請求書はありません。照合済でない請求書には支払えません。</p>
+    }
+    else if (unpaid is not null)
+    {
+        <h2>照合済で未払の請求書（この順に充てます）</h2>
+        <table class="unpaid-invoices">
+            <thead>
+                <tr><th>番号</th><th>請求書番号</th><th>締め日</th><th>支払期限</th><th>未払（円）</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var invoice in unpaid)
+                {
+                    <tr>
+                        <td>@invoice.Number</td>
+                        <td>@invoice.SupplierInvoiceNumber</td>
+                        <td>@invoice.ClosingDate.ToString("yyyy-MM-dd")</td>
+                        <td>@invoice.DueDate.ToString("yyyy-MM-dd")</td>
+                        <td class="amount">@invoice.Unpaid.ToString("#,0")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+<p><a href="payments">支払の一覧へ</a></p>
+
+@code {
+    private IReadOnlyList<PaymentSupplierView>? suppliers;
+    private IReadOnlyList<UnpaidSupplierInvoiceView>? unpaid;
+    private readonly Input form = new();
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        suppliers = await Payments.ListSuppliersAsync();
+        form.PaidOn = Clock.Today(); // 日本時間の今日
+    });
+
+    private Task ShowUnpaidAsync()
+    {
+        unpaid = null;
+        return form.SupplierCode is { Length: > 0 } code
+            ? RunAsync(async () =>
+            {
+                var found = await Payments.ListUnpaidInvoicesAsync(code);
+                // 選び直した後に前の問い合わせが返っても、前の仕入先の請求書は出さない(入金と同じ)
+                if (form.SupplierCode == code) unpaid = found;
+            })
+            : Task.CompletedTask;
+    }
+
+    private async Task RegisterAsync(EditContext context)
+    {
+        // 数や日付として読めない値が入っている時は、前の値で送らない(理由は ValidationSummary が出す)
+        if (context.GetValidationMessages().Any()) return;
+        PaymentView? payment = null;
+        await RunAsync(async () => payment = await Payments.RegisterAsync(new RegisterPayment(form.SupplierCode ?? "", form.PaidOn, form.Amount)));
+        if (payment is not null) Navigation.NavigateTo($"payments/{payment.Id}");
+    }
+
+    private sealed class Input
+    {
+        public string? SupplierCode { get; set; }
+        public DateOnly? PaidOn { get; set; }
+        public decimal? Amount { get; set; }
+    }
+}

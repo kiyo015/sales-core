@@ -12,7 +12,7 @@ public sealed record SupplierInvoiceTaxLineInput(decimal? TaxRate, decimal? Taxa
 /// </summary>
 public sealed record SupplierInvoiceView(
     long Id, string Number, string SupplierCode, string SupplierInvoiceNumber, DateOnly ClosingDate, string Status, decimal TotalAmount,
-    IReadOnlyList<SupplierInvoiceTaxLineView> TaxLines, IReadOnlyList<SupplierInvoiceDifferenceView> Differences, string? Reason,
+    DateOnly DueDate, decimal UnpaidAmount, IReadOnlyList<SupplierInvoiceTaxLineView> TaxLines, IReadOnlyList<SupplierInvoiceDifferenceView> Differences, string? Reason,
     IReadOnlyList<string> PurchaseNumbers);
 
 public sealed record SupplierInvoiceTaxLineView(decimal TaxRate, decimal TaxableAmount, decimal TaxAmount);
@@ -22,4 +22,5 @@ public sealed record SupplierInvoiceDifferenceView(decimal TaxRate, decimal Invo
 /// <summary>登録の画面の仕入先。締め日の初期値は今日以前で最も近い締め日。</summary>
 public sealed record SupplierClosingView(string Code, string Name, bool IsActive, DateOnly LatestClosingDate);
 
-public sealed record SupplierInvoiceSummary(long Id, string Number, string SupplierCode, string SupplierInvoiceNumber, DateOnly ClosingDate, string Status, decimal TotalAmount);
+public sealed record SupplierInvoiceSummary(
+    long Id, string Number, string SupplierCode, string SupplierInvoiceNumber, DateOnly ClosingDate, string Status, decimal TotalAmount, DateOnly DueDate, decimal UnpaidAmount);

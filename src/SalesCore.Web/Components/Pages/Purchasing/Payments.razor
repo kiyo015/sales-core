@@ -1,0 +1,47 @@
+@page "/payments"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject PaymentUseCases UseCases
+@inject ICurrentUser CurrentUser
+
+@* 支払の一覧(2026-12-17)。全員が見られる。登録の入口は、支払を登録できる役割(経理・管理者)にだけ出す(業務ルール集「役割」)。
+   取消は赤黒なので、取り消した支払(取消済)と打ち消しの支払(負の額)を両方並べる(入金と同じ) *@
+
+<PageTitle>支払</PageTitle>
+
+<h1>支払</h1>
+
+<ErrorMessage Error="Error" />
+
+@if (Permissions.Allows(CurrentUser, Operation.Pay))
+{
+    <p><a class="new-payment" href="payments/new">支払を登録</a></p>
+}
+
+@* 読み込んでから表を出す(読み込みの途中で表が出ると、まだ空なのか支払が無いのか分からない) *@
+@if (payments is not null)
+{
+    <table class="payments">
+        <thead>
+            <tr><th>支払番号</th><th>仕入先</th><th>支払日</th><th>支払額（円）</th><th>状態</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var payment in payments)
+            {
+                <tr>
+                    <td><a href="payments/@payment.Id">@payment.Number</a></td>
+                    <td>@payment.SupplierCode</td>
+                    <td>@payment.PaidOn.ToString("yyyy-MM-dd")</td>
+                    <td class="amount">@payment.Amount.ToString("#,0")</td>
+                    <td class="status">@(payment.IsCancelled ? "取消済" : payment.ReversesNumber is { } reverses ? $"{reverses} の取消" : "")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private IReadOnlyList<PaymentSummary>? payments;
+
+    protected override Task OnInitializedAsync() => RunAsync(async () => payments = await UseCases.ListAsync());
+}

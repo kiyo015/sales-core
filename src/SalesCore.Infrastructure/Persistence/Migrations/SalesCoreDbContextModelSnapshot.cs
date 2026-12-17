@@ -28,6 +28,9 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
             modelBuilder.HasSequence("invoice_number_seq")
                 .HasMax(999999L);
 
+            modelBuilder.HasSequence("payment_number_seq")
+                .HasMax(999999L);
+
             modelBuilder.HasSequence("purchase_order_number_seq")
                 .HasMax(999999L);
 
@@ -576,6 +579,145 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_monthly_closings_first_day", "extract(day FROM month) = 1");
                         });
+                });
+
+            modelBuilder.Entity("SalesCore.Domain.Payment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(15)
+                        .HasColumnType("numeric(15,0)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<bool>("IsCancelled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_cancelled");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("number")
+                        .HasDefaultValueSql("'PY-' || lpad(nextval('payment_number_seq')::text, 6, '0')");
+
+                    b.Property<DateOnly>("PaidOn")
+                        .HasColumnType("date")
+                        .HasColumnName("paid_on");
+
+                    b.Property<long?>("ReversesId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reverses_id");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<long>("SupplierId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("ReversesId")
+                        .IsUnique();
+
+                    b.HasIndex("SupplierId");
+
+                    b.ToTable("payments", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_payments_amount", "amount <> 0");
+                        });
+                });
+
+            modelBuilder.Entity("SalesCore.Domain.PaymentAllocation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(15)
+                        .HasColumnType("numeric(15,0)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<long>("PaymentId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("payment_id");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<long>("SupplierInvoiceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("supplier_invoice_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PaymentId");
+
+                    b.HasIndex("SupplierInvoiceId");
+
+                    b.ToTable("payment_allocations", (string)null);
                 });
 
             modelBuilder.Entity("SalesCore.Domain.Product", b =>
@@ -2167,6 +2309,10 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("created_by");
 
+                    b.Property<DateOnly>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
+
                     b.Property<string>("Number")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -2174,6 +2320,11 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("number")
                         .HasDefaultValueSql("'SI-' || lpad(nextval('supplier_invoice_number_seq')::text, 6, '0')");
+
+                    b.Property<decimal>("PaidAmount")
+                        .HasPrecision(15)
+                        .HasColumnType("numeric(15,0)")
+                        .HasColumnName("paid_amount");
 
                     b.Property<int>("RowVersion")
                         .IsConcurrencyToken()
@@ -2224,7 +2375,10 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                     b.HasIndex("SupplierId", "SupplierInvoiceNumber")
                         .IsUnique();
 
-                    b.ToTable("supplier_invoices", (string)null);
+                    b.ToTable("supplier_invoices", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_supplier_invoices_paid", "(status = 'Matched' OR paid_amount = 0) AND ((total_amount >= 0 AND paid_amount BETWEEN 0 AND total_amount) OR (total_amount < 0 AND paid_amount BETWEEN total_amount AND 0))");
+                        });
                 });
 
             modelBuilder.Entity("SalesCore.Domain.SupplierInvoiceTaxLine", b =>
@@ -2667,6 +2821,41 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         .HasForeignKey("InvoiceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("SalesCore.Domain.Payment", b =>
+                {
+                    b.HasOne("SalesCore.Domain.Payment", "Reverses")
+                        .WithOne()
+                        .HasForeignKey("SalesCore.Domain.Payment", "ReversesId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SalesCore.Domain.Supplier", "Supplier")
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Reverses");
+
+                    b.Navigation("Supplier");
+                });
+
+            modelBuilder.Entity("SalesCore.Domain.PaymentAllocation", b =>
+                {
+                    b.HasOne("SalesCore.Domain.Payment", null)
+                        .WithMany("Allocations")
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SalesCore.Domain.SupplierInvoice", "SupplierInvoice")
+                        .WithMany()
+                        .HasForeignKey("SupplierInvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("SupplierInvoice");
                 });
 
             modelBuilder.Entity("SalesCore.Domain.Product", b =>
@@ -3121,6 +3310,11 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("SalesCore.Domain.MonthlyClosing", b =>
                 {
                     b.Navigation("Balances");
+                });
+
+            modelBuilder.Entity("SalesCore.Domain.Payment", b =>
+                {
+                    b.Navigation("Allocations");
                 });
 
             modelBuilder.Entity("SalesCore.Domain.PurchaseOrder", b =>

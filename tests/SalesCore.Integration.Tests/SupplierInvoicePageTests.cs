@@ -64,13 +64,15 @@ public class SupplierInvoicePageTests(DatabaseFixture fixture) : DatabaseTest(fi
         var matchedId = (await Db.SupplierInvoices.AsNoTracking().OrderBy(i => i.Id).LastAsync()).Id;
         var matched = Detail(matchedId);
         Assert.Equal("照合済", matched.Find(".status").TextContent.Trim());
+        Assert.Equal(("2030-07-31", "952"), (matched.Find(".due-date").TextContent.Trim(), matched.Find(".unpaid").TextContent.Trim())); // 月末締め翌月末払い(2026-12-17)
         Assert.Empty(matched.FindAll(".reason, table.differences tbody tr, button.rematch, button.cancel"));
         Assert.Equal([a, b], Purchases(matched));
 
         var list = _screen.Render<SupplierInvoices>();
         list.WaitForAssertion(() => Assert.Equal(2, list.FindAll("table tbody tr").Count), Wait);
-        Assert.Equal(["S001 INV-0630-2 2030-06-30 照合済 952", "S001 INV-0630 2030-06-30 取消 953"],
-            list.FindAll("table tbody tr").Select(r => string.Join(" ", r.QuerySelectorAll("td").Skip(1).Select(c => c.TextContent.Trim()))));
+        // 支払期限と未払(未払は照合済だけ。2026-12-17 本人の決定)
+        Assert.Equal(["S001 INV-0630-2 2030-06-30 2030-07-31 照合済 952 952", "S001 INV-0630 2030-06-30 2030-07-31 取消 953"],
+            list.FindAll("table tbody tr").Select(r => string.Join(" ", r.QuerySelectorAll("td").Skip(1).Select(c => c.TextContent.Trim()).Where(t => t.Length > 0))));
         Assert.Single(list.FindAll("a.new-supplier-invoice"));
     }
 

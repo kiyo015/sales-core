@@ -365,8 +365,6 @@ public sealed class GoodsReceiptApiTests(DatabaseFixture fixture) : ApiTest(fixt
         Assert.Equal(["P001"], record.Lines.Select(l => l.ProductCode));
     }
 
-    // 仕入明細の数は0でなく、金額は0か数と同じ符号(黒伝は正、赤伝は負)。Domain を通らない書き込みは検査制約が止める
-    // (PR #44 の AIレビューの Minor 3)
     // 検収済の入荷に誤った検収日を送っても、日付の 400 より先に「検収済」の 409(状態を先に確かめる。PR #45 の AIレビューの Minor 4)
     [Fact]
     public async Task 検収済の入荷に明日や入荷日の前日の検収日を送ると_日付の400より先に検収済の409を返す()
@@ -397,6 +395,8 @@ public sealed class GoodsReceiptApiTests(DatabaseFixture fixture) : ApiTest(fixt
         Assert.Equal(("23505", "IX_purchase_records_goods_receipt_id"), (error.SqlState, error.ConstraintName));
     }
 
+    // 仕入明細の数は0でなく、金額は0か数と同じ符号(黒伝は正、赤伝は負)。Domain を通らない書き込みは検査制約が止める
+    // (PR #44 の AIレビューの Minor 3。コメントが前のテストに付いていたのを、PR #46 の AIレビューの Minor で戻した)
     [Theory]
     [InlineData("数を0")]
     [InlineData("金額を負")]

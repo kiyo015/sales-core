@@ -56,8 +56,9 @@ jobs:
         env:
           PGPASSWORD: ci-only-throwaway
 
+      # 1つのテストが5分止まったら、そのテストの名前を残して止める(メモリのダンプは大きいので取らない。Day72 に結合テストが20分止まり、trx が残らずどのテストか分からなかった)
       - name: test
-        run: dotnet test --no-build --configuration Release --logger trx --results-directory TestResults
+        run: dotnet test --no-build --configuration Release --logger trx --results-directory TestResults --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none
 
       # 端から端までのテストが落ちた時の画面(E2EScreens.SaveScreenshotsAsync が書き出す)。手元でしか見られなかった(PR #18 の AIレビュー)
       - uses: actions/upload-artifact@v4
@@ -76,4 +77,6 @@ jobs:
         if: always()
         with:
           name: test-results
-          path: TestResults/*.trx
+          path: |
+            TestResults/*.trx
+            TestResults/**/Sequence_*.xml

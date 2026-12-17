@@ -41,19 +41,13 @@ public sealed class Supplier
     public bool IsActive { get; private set; } = true;
 
     /// <summary>その月の締め日(月末締めや、その月に無い日は末日)。得意先と同じ。</summary>
-    public DateOnly ClosingDateIn(int year, int month) =>
-        new(year, month, Math.Min(ClosingDay, DateTime.DaysInMonth(year, month)));
+    public DateOnly ClosingDateIn(int year, int month) => PaymentTerms.ClosingDateIn(ClosingDay, year, month);
 
     /// <summary>仕入先の締め日に合う日付か(仕入先の請求書の締め日。2026-12-16 本人の決定)。</summary>
     public bool IsClosingDate(DateOnly date) => date == ClosingDateIn(date.Year, date.Month);
 
     /// <summary>今日以前で最も近い締め日(仕入先の請求書の画面の締め日の初期値)。</summary>
-    public DateOnly LatestClosingDate(DateOnly today)
-    {
-        var thisMonth = ClosingDateIn(today.Year, today.Month);
-        var previousMonth = today.AddMonths(-1);
-        return thisMonth <= today ? thisMonth : ClosingDateIn(previousMonth.Year, previousMonth.Month);
-    }
+    public DateOnly LatestClosingDate(DateOnly today) => PaymentTerms.LatestClosingDate(ClosingDay, today);
 
     /// <summary>支払期限。締め日の月から支払月だけ後の月の支払日(その月に無い日は末日)。</summary>
     public DateOnly DueDateFor(DateOnly closingDate) => PaymentTerms.DueDate(closingDate, PaymentMonths, PaymentDay);

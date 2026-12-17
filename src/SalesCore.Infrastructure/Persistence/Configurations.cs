@@ -24,7 +24,7 @@ internal static class Configurations
     private const string SalesOrderNumbers = "sales_order_number_seq", ShipmentNumbers = "shipment_number_seq", SalesRecordNumbers = "sales_record_number_seq";
     private const string InvoiceNumbers = "invoice_number_seq", QuotationNumbers = "quotation_number_seq", ReceiptNumbers = "receipt_number_seq";
     private const string PurchaseOrderNumbers = "purchase_order_number_seq", GoodsReceiptNumbers = "goods_receipt_number_seq";
-    private const string PurchaseRecordNumbers = "purchase_record_number_seq", SupplierInvoiceNumbers = "supplier_invoice_number_seq";
+    private const string PurchaseRecordNumbers = "purchase_record_number_seq", SupplierInvoiceNumbers = "supplier_invoice_number_seq", PaymentNumbers = "payment_number_seq";
 
     public static void Apply(ModelBuilder modelBuilder)
     {
@@ -47,7 +47,7 @@ internal static class Configurations
     private static void ApplyTables(ModelBuilder modelBuilder)
     {
         // 上限は6桁。lpad は桁を超えると切り詰めて番号が重なるので、その前にシーケンスの側で止める
-        foreach (var sequence in new[] { SalesOrderNumbers, ShipmentNumbers, SalesRecordNumbers, InvoiceNumbers, QuotationNumbers, ReceiptNumbers, PurchaseOrderNumbers, GoodsReceiptNumbers, PurchaseRecordNumbers, SupplierInvoiceNumbers })
+        foreach (var sequence in new[] { SalesOrderNumbers, ShipmentNumbers, SalesRecordNumbers, InvoiceNumbers, QuotationNumbers, ReceiptNumbers, PurchaseOrderNumbers, GoodsReceiptNumbers, PurchaseRecordNumbers, SupplierInvoiceNumbers, PaymentNumbers })
         {
             modelBuilder.HasSequence<long>(sequence).HasMax(999999);
         }
@@ -71,6 +71,8 @@ internal static class Configurations
         PurchaseRecordLines(modelBuilder.Entity<PurchaseRecordLine>());
         SupplierInvoices(modelBuilder.Entity<SupplierInvoice>());
         SupplierInvoiceTaxLines(modelBuilder.Entity<SupplierInvoiceTaxLine>());
+        Payments(modelBuilder.Entity<Payment>());
+        PaymentAllocations(modelBuilder.Entity<PaymentAllocation>());
         Quotations(modelBuilder.Entity<Quotation>());
         QuotationLines(modelBuilder.Entity<QuotationLine>());
         SalesOrders(modelBuilder.Entity<SalesOrder>());
@@ -303,9 +305,12 @@ internal static class Configurations
 
     // 仕入先の請求書(2026-12-16 本人の決定)。番号は SI-000001。仕入先の請求書番号は仕入先ごとに一意(取り消したものも含む)、
     // 同じ仕入先・同じ締め日は取り消したものを除き1枚。照合済の時だけ、照合した仕入の supplier_invoice_id が付く(販売の請求書と同じ形)
+    // 支払った額は照合済だけで、請求額と同じ符号・請求額以下(負の請求書は負。2026-12-17 本人の決定)。支払期限は登録の時に決める
     private static void SupplierInvoices(EntityTypeBuilder<SupplierInvoice> b)
     {
-        b.ToTable("supplier_invoices");
+        b.ToTable("supplier_invoices", t => t.HasCheckConstraint("ck_supplier_invoices_paid",
+            "(status = 'Matched' OR paid_amount = 0) AND " +
+            "((total_amount >= 0 AND paid_amount BETWEEN 0 AND total_amount) OR (total_amount < 0 AND paid_amount BETWEEN total_amount AND 0))"));
         Number(b, "SI", SupplierInvoiceNumbers);
         b.HasOne(i => i.Supplier).WithMany().HasForeignKey("SupplierId").IsRequired();
         b.Property(i => i.SupplierInvoiceNumber).HasMaxLength(50);
@@ -314,6 +319,23 @@ internal static class Configurations
         b.HasIndex("SupplierId", nameof(SupplierInvoice.ClosingDate)).IsUnique().HasFilter("status <> 'Cancelled'");
         b.HasMany(i => i.TaxLines).WithOne().HasForeignKey("SupplierInvoiceId").IsRequired();
         b.HasMany(i => i.PurchaseRecords).WithOne(r => r.SupplierInvoice).HasForeignKey(r => r.SupplierInvoiceId);
+    }
+
+    // 支払(2026-12-17 本人の決定)。番号は PY-000001。支払額はいつも割当の合計(前払は持たない)ので、入金と違って割当の合計の列は持たない。
+    // 打ち消しの支払は負で、元の支払を1つだけ指す(一意インデックス。同時に2人が取り消しても、元の支払の版数とここで止まる)
+    private static void Payments(EntityTypeBuilder<Payment> b)
+    {
+        b.ToTable("payments", t => t.HasCheckConstraint("ck_payments_amount", "amount <> 0"));
+        Number(b, "PY", PaymentNumbers);
+        b.HasOne(p => p.Supplier).WithMany().HasForeignKey("SupplierId").IsRequired();
+        b.HasOne(p => p.Reverses).WithOne().HasForeignKey<Payment>(p => p.ReversesId);
+        b.HasMany(p => p.Allocations).WithOne().HasForeignKey("PaymentId").IsRequired();
+    }
+
+    private static void PaymentAllocations(EntityTypeBuilder<PaymentAllocation> b)
+    {
+        b.ToTable("payment_allocations");
+        b.HasOne(a => a.SupplierInvoice).WithMany().HasForeignKey("SupplierInvoiceId").IsRequired();
     }
 
     private static void SupplierInvoiceTaxLines(EntityTypeBuilder<SupplierInvoiceTaxLine> b)

@@ -76,7 +76,7 @@ erDiagram
     purchase_orders ||--o{ goods_receipts : "分割で入荷"
     goods_receipts ||--o{ purchase_records : "検収で仕入計上"
     payments ||--o{ payment_allocations : "支払を割り当てる"
-    purchase_records ||--o{ payment_allocations : "支払われる"
+    supplier_invoices ||--o{ payment_allocations : "照合済の請求書が支払われる(2026-12-17)"
     products ||--o{ stock_movements : "入出庫"
     warehouses ||--o{ stock_movements : "入出庫"
     shipments ||--o{ stock_movements : "出庫を起こす"
@@ -406,7 +406,9 @@ erDiagram
         varchar supplier_invoice_number "仕入先が付けた請求書番号(仕入先ごとに一意。取り消したものも含む)"
         date closing_date "仕入先の締め日"
         numeric total_amount "請求額(税率ごとの税抜額と消費税の合計)"
-        varchar status "照合済・不一致・取消(支払済は Day73)。同じ仕入先・締め日は取消を除き1枚"
+        date due_date "支払期限(登録の時に仕入先の支払条件から決める。2026-12-17)"
+        numeric paid_amount "支払った額(割当の合計)。照合済だけ・請求額と同じ符号・請求額以下(ck_supplier_invoices_paid)"
+        varchar status "照合済・不一致・取消(支払済の状態は持たず未払の額で表す。2026-12-17)。同じ仕入先・締め日は取消を除き1枚"
     }
     supplier_invoice_tax_lines {
         bigint id PK
@@ -417,17 +419,18 @@ erDiagram
     }
     payments {
         bigint id PK
-        varchar number UK "支払番号"
+        varchar number UK "支払番号 PY-000001"
         bigint supplier_id FK
-        date paid_on
-        numeric amount
-        varchar method
+        date paid_on "日本時間の今日まで。打ち消しは取り消した日"
+        numeric amount "0でない。打ち消しは負。いつも割当の合計と同じ(前払は持たない)"
+        bigint reverses_id FK "打ち消しのとき元の支払(一意)"
+        boolean is_cancelled "打ち消された"
     }
     payment_allocations {
         bigint id PK
         bigint payment_id FK
-        bigint supplier_invoice_id FK "照合済みの請求書に対して支払う"
-        numeric amount
+        bigint supplier_invoice_id FK "照合済の請求書にだけ充てる"
+        numeric amount "負の請求書への割当と打ち消しは負"
     }
     payable_balances {
         bigint id PK
