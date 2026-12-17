@@ -161,16 +161,18 @@
 
     protected override Task OnParametersSetAsync() => RunAsync(LoadAsync);
 
+    // 読み終えて欄の値を用意してから、画面の値を入れ替える。読む途中(await の間)にも描画が走るので、
+    // 先に発注を入れると、まだ欄の値が無い明細を描いて落ちる(PR #47 の CI で1回起きた)
     private async Task LoadAsync()
     {
-        order = await Purchasing.GetAsync(Id);
-        receipts = await Purchasing.ListReceiptsAsync(Id);
-        records = await Purchasing.ListPurchaseRecordsAsync(Id);
-        foreach (var line in order.Lines)
+        var loadedOrder = await Purchasing.GetAsync(Id);
+        var loadedReceipts = await Purchasing.ListReceiptsAsync(Id);
+        var loadedRecords = await Purchasing.ListPurchaseRecordsAsync(Id);
+        foreach (var line in loadedOrder.Lines)
         {
             receiving.TryAdd(line.Id, null);
         }
-        foreach (var receipt in receipts)
+        foreach (var receipt in loadedReceipts)
         {
             inspectedOn.TryAdd(receipt.Id, Clock.Today());
             foreach (var line in receipt.Lines)
@@ -178,6 +180,7 @@
                 accepting.TryAdd(line.Id, null);
             }
         }
+        (order, receipts, records) = (loadedOrder, loadedReceipts, loadedRecords);
     }
 
     private Task CancelAsync() => ChangeAsync(async () => $"発注 {(await Purchasing.CancelAsync(Id)).Number} を取り消しました。");
@@ -188,7 +191,8 @@
         // 欄を出している行(残りがある行)だけ送る。拒まれた後の読み直しで欄が消えた行の値は送らない(PR #45 の AIレビューの Minor 2)
         var lines = order!.Lines.Where(l => l.RemainingQuantity > 0m && receiving[l.Id] is not null).Select(l => new ReceiveGoodsLine(l.Id, receiving[l.Id]!.Value)).ToList();
         var receipt = await Purchasing.ReceiveAsync(Id, new ReceiveGoods(receivedOn, lines));
-        receiving.Clear();
+        // 消さずに空へ戻す(読み直す間の描画でも、欄の値が要る)
+        foreach (var lineId in receiving.Keys.ToList()) receiving[lineId] = null;
         return $"{receipt.Number} を入荷しました。";
     });
 
