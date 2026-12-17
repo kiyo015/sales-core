@@ -59,6 +59,31 @@ public class SupplierTests
         Assert.Throws<InvalidInputException>(() => new Supplier(code, name, 31));
     }
 
+    // 仕入先の請求書の締め日(2026-12-16 本人の決定)と、登録の画面の締め日の初期値(今日以前で最も近い締め日)。
+    // 得意先と同じ計算(PR #46 の AIレビューの Minor。2026-12-17 に Domain のテストを足した)
+    [Theory]
+    [InlineData(31, "2030-06-30", true)]
+    [InlineData(31, "2030-06-29", false)]
+    [InlineData(31, "2030-02-28", true)] // 月末締めの2月
+    [InlineData(20, "2030-06-20", true)]
+    [InlineData(20, "2030-06-30", false)] // 20日締めの月末は締め日でない
+    public void 締め日に合う日付か(int closingDay, string date, bool expected)
+    {
+        Assert.Equal(expected, new Supplier("S009", "仕入先", closingDay).IsClosingDate(DateOnly.Parse(date)));
+    }
+
+    [Theory]
+    [InlineData(31, "2030-07-01", "2030-06-30")]
+    [InlineData(31, "2030-06-30", "2030-06-30")] // 締め日の当日
+    [InlineData(20, "2030-06-25", "2030-06-20")] // 今月の締め日を過ぎていれば今月
+    [InlineData(20, "2030-06-19", "2030-05-20")] // まだなら前の月
+    [InlineData(31, "2030-03-15", "2030-02-28")] // 月末締めの2月
+    [InlineData(5, "2030-01-04", "2029-12-05")] // 年をまたぐ
+    public void 最近の締め日は_今日以前で最も近い締め日(int closingDay, string today, string expected)
+    {
+        Assert.Equal(DateOnly.Parse(expected), new Supplier("S009", "仕入先", closingDay).LatestClosingDate(DateOnly.Parse(today)));
+    }
+
     // 支払期限 = 締め日の月から支払月だけ後の月の支払日(その月に無い日は末日)。得意先の支払期限と同じ計算
     [Theory]
     [InlineData(31, 1, 31, 1, 31, 2030, 2, 28)] // 月末締め翌月末払い。2月は28日

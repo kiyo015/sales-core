@@ -166,6 +166,21 @@ supplierInvoices.MapGet("/{id:long}", (long id, SupplierInvoiceUseCases useCases
 supplierInvoices.MapPost("/{id:long}/rematch", (long id, SupplierInvoiceUseCases useCases) => useCases.RematchAsync(id));
 supplierInvoices.MapPost("/{id:long}/cancel", (long id, SupplierInvoiceUseCases useCases) => useCases.CancelAsync(id));
 
+// 支払(2026-12-17)。照合済の請求書に、負の請求書を先に、次に締め日の古い順に充てる。取消は打ち消しの支払を 201 で返す
+var payments = app.MapGroup("/payments").WithTags("支払");
+payments.MapPost("/", async (RegisterPayment request, PaymentUseCases useCases) =>
+{
+    var payment = await useCases.RegisterAsync(request);
+    return Results.Created($"/payments/{payment.Id}", payment);
+});
+payments.MapGet("/", (PaymentUseCases useCases) => useCases.ListAsync());
+payments.MapGet("/{id:long}", (long id, PaymentUseCases useCases) => useCases.GetAsync(id));
+payments.MapPost("/{id:long}/cancel", async (long id, PaymentUseCases useCases) =>
+{
+    var reversal = await useCases.CancelAsync(id);
+    return Results.Created($"/payments/{reversal.Id}", reversal);
+});
+
 app.MapGet("/receivable-balances/{billingCustomerCode}", (string billingCustomerCode, MonthlyClosingUseCases useCases) =>
     useCases.GetHistoryAsync(billingCustomerCode)).WithTags("月次締め");
 

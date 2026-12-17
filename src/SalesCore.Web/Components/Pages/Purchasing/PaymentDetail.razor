@@ -1,0 +1,95 @@
+@page "/payments/{Id:long}"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject PaymentUseCases Payments
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+
+@* 支払(2026-12-17)。全員が見られる。取消(赤黒)は経理と管理者だけで、取り消していない支払・打ち消しでない支払にだけボタンを出す
+   (できるかどうかの判断は Domain。ボタンは使い勝手のため)。取消は戻せないので、確かめてから取り消す(入金と同じ)。
+   取り消すと、打ち消しの支払(取り消した日の日付・負の額)の画面に移る *@
+
+<PageTitle>支払</PageTitle>
+
+<h1>支払 @payment?.Number</h1>
+
+<ErrorMessage Error="Error" />
+
+@if (payment is not null)
+{
+    <dl>
+        <dt>状態</dt>
+        <dd class="status">@(payment.IsCancelled ? "取消済" : payment.Reverses is not null ? "打ち消し" : "有効")</dd>
+        <dt>仕入先</dt>
+        <dd class="supplier">@payment.SupplierCode</dd>
+        <dt>支払日</dt>
+        <dd class="paid-on">@payment.PaidOn.ToString("yyyy-MM-dd")</dd>
+        <dt>支払額（円）</dt>
+        <dd class="amount">@payment.Amount.ToString("#,0")</dd>
+    </dl>
+
+    @if (payment.Reverses is { } reverses)
+    {
+        <p>この支払は <a class="reverses" href="payments/@reverses.Id">@reverses.Number</a> の取消（打ち消しの支払）です。</p>
+    }
+    @if (payment.ReversedBy is { } reversedBy)
+    {
+        <p>この支払は取り消しました。打ち消しの支払は <a class="reversed-by" href="payments/@reversedBy.Id">@reversedBy.Number</a> です。</p>
+    }
+
+    <h2>充てた仕入先の請求書</h2>
+    <table class="allocations">
+        <thead>
+            <tr><th>番号</th><th>請求書番号</th><th>締め日</th><th>充てた額（円）</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var allocation in payment.Allocations)
+            {
+                <tr>
+                    <td><a href="supplier-invoices/@allocation.SupplierInvoiceId">@allocation.Number</a></td>
+                    <td>@allocation.SupplierInvoiceNumber</td>
+                    <td>@allocation.ClosingDate.ToString("yyyy-MM-dd")</td>
+                    <td class="amount">@allocation.Amount.ToString("#,0")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (Permissions.Allows(CurrentUser, Operation.Pay) && !payment.IsCancelled && payment.Reverses is null)
+    {
+        @if (confirming)
+        {
+            <p role="status">取り消すと、今日の日付で打ち消しの支払を立て、充てていた請求書は未払に戻ります。</p>
+            <button type="button" class="confirm-cancel" @onclick="CancelAsync">取り消す（戻せません）</button>
+            <button type="button" class="keep" @onclick="() => confirming = false">やめる</button>
+        }
+        else
+        {
+            <button type="button" class="cancel" @onclick="() => confirming = true">取消</button>
+        }
+    }
+}
+
+<p><a href="payments">支払の一覧へ</a></p>
+
+@code {
+    [Parameter]
+    public long Id { get; set; }
+
+    private PaymentView? payment;
+    private bool confirming;
+
+    protected override Task OnParametersSetAsync()
+    {
+        confirming = false;
+        return RunAsync(async () => payment = await Payments.GetAsync(Id));
+    }
+
+    private async Task CancelAsync()
+    {
+        PaymentView? reversal = null;
+        await RunAsync(async () => reversal = await Payments.CancelAsync(Id));
+        confirming = false;
+        if (reversal is not null) Navigation.NavigateTo($"payments/{reversal.Id}");
+    }
+}

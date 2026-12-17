@@ -32,6 +32,7 @@ public enum Operation
     ReceiveGoods,
     CancelPurchase,
     MatchSupplierInvoice,
+    Pay,
 }
 
 /// <summary>ログインしていない利用者の操作(API は 401)。</summary>
@@ -99,6 +100,8 @@ public static class Permissions
         [Operation.CancelPurchase] = [Roles.Purchasing, Roles.Admin],
         // 仕入先の請求書の登録・照合(照合し直し・不一致の取消も。2026-12-03 本人の決定。照合と支払は経理)
         [Operation.MatchSupplierInvoice] = [Roles.Accounting, Roles.Admin],
+        // 支払の登録・取消(2026-12-03 本人の決定。照合と支払は経理。作ったのは 2026-12-17)
+        [Operation.Pay] = [Roles.Accounting, Roles.Admin],
     };
 
     // 表に無い操作は管理者だけ(書き忘れた時に、拒む側に倒す。業務ルール集「役割」)

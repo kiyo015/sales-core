@@ -1,6 +1,9 @@
 namespace SalesCore.Domain;
 
-/// <summary>仕入先の請求書の状態。照合済 ／ 不一致 → 照合済・取消(2026-12-16 本人の決定)。支払済は Day73。</summary>
+/// <summary>
+/// 仕入先の請求書の状態。照合済 ／ 不一致 → 照合済・取消(2026-12-16 本人の決定)。
+/// 支払済の状態は持たず、未払の額で表す(2026-12-17 本人の決定。販売の請求書と同じ)。
+/// </summary>
 public enum SupplierInvoiceStatus
 {
     /// <summary>照合済(税率ごとの額が自社の仕入と1円も違わない。支払える)</summary>
@@ -47,6 +50,18 @@ public sealed class SupplierInvoice
 
     /// <summary>請求額(請求書の税抜額と消費税の合計)。</summary>
     public Money TotalAmount { get; private set; }
+
+    /// <summary>支払期限。登録の時に、仕入先の支払条件と締め日から決める(2026-12-17 本人の決定。期限を過ぎても支払は止めない)。</summary>
+    public DateOnly DueDate { get; private set; }
+
+    /// <summary>
+    /// 支払った額(割当の合計)。割当を読み込まなくても分かるように行に持つ(DB の検査制約 ck_supplier_invoices_paid で、
+    /// 照合済だけ・請求額と同じ符号・請求額以下に止める)。
+    /// </summary>
+    public Money PaidAmount { get; private set; }
+
+    /// <summary>未払の額。負の請求書(赤伝だけの締め)は負。</summary>
+    public Money Unpaid => TotalAmount - PaidAmount;
 
     /// <summary>請求書に書いてある税率ごとの税抜額と消費税(入力したもの)。</summary>
     public IReadOnlyList<SupplierInvoiceTaxLine> TaxLines => _taxLines;
@@ -104,6 +119,7 @@ public sealed class SupplierInvoice
             Supplier = supplier,
             SupplierInvoiceNumber = number,
             ClosingDate = closingDate,
+            DueDate = supplier.DueDateFor(closingDate),
             TotalAmount = total,
         };
         invoice._taxLines.AddRange(taxLines);
@@ -144,6 +160,8 @@ public sealed class SupplierInvoice
         EnsureUnmatched("取り消せない");
         Status = SupplierInvoiceStatus.Cancelled;
     }
+
+    internal void Pay(Money amount) => PaidAmount += amount;
 
     /// <summary>差額の理由。差が無く仕入があれば null。</summary>
     public static string? Reason(DateOnly closingDate, IReadOnlyList<SupplierInvoiceDifference> differences, bool hasPurchases)

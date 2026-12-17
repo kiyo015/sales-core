@@ -19,7 +19,7 @@
 
 <table>
     <thead>
-        <tr><th>番号</th><th>仕入先</th><th>仕入先の請求書番号</th><th>締め日</th><th>状態</th><th>請求額（円）</th></tr>
+        <tr><th>番号</th><th>仕入先</th><th>仕入先の請求書番号</th><th>締め日</th><th>支払期限</th><th>状態</th><th>請求額（円）</th><th>未払（円）</th></tr>
     </thead>
     <tbody>
         @foreach (var invoice in invoices)
@@ -29,8 +29,11 @@
                 <td>@invoice.SupplierCode</td>
                 <td>@invoice.SupplierInvoiceNumber</td>
                 <td>@invoice.ClosingDate.ToString("yyyy-MM-dd")</td>
+                <td>@invoice.DueDate.ToString("yyyy-MM-dd")</td>
                 <td>@SupplierInvoiceStatusText.Of(invoice.Status)</td>
                 <td class="amount">@invoice.TotalAmount.ToString("#,0")</td>
+                @* 未払は照合済だけ(照合済でない請求書には支払わない。2026-12-17 本人の決定) *@
+                <td class="amount">@(invoice.Status == "Matched" ? invoice.UnpaidAmount.ToString("#,0") : "")</td>
             </tr>
         }
     </tbody>

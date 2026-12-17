@@ -78,17 +78,12 @@ public sealed class Customer
     public DateOnly DueDateFor(DateOnly closingDate) => PaymentTerms.DueDate(closingDate, CollectionMonths, CollectionDay);
 
     /// <summary>その月の締め日。31 は月末(2月なら28日か29日)。</summary>
-    public DateOnly ClosingDateIn(int year, int month) =>
-        new(year, month, Math.Min(ClosingDay, DateTime.DaysInMonth(year, month)));
+    public DateOnly ClosingDateIn(int year, int month) => PaymentTerms.ClosingDateIn(ClosingDay, year, month);
 
     public bool IsClosingDate(DateOnly date) => date == ClosingDateIn(date.Year, date.Month);
 
     /// <summary>今日以前で最も近い締め日。締めの画面の初期値(締め日が来るまでは締められないので、今日より後にはしない)。</summary>
-    public DateOnly LatestClosingDate(DateOnly today)
-    {
-        var thisMonth = ClosingDateIn(today.Year, today.Month);
-        return thisMonth <= today ? thisMonth : PreviousClosingDate(thisMonth);
-    }
+    public DateOnly LatestClosingDate(DateOnly today) => PaymentTerms.LatestClosingDate(ClosingDay, today);
 
     /// <summary>前回の締め日(前の月の締め日)。今回の請求の期間は、その翌日から。</summary>
     public DateOnly PreviousClosingDate(DateOnly closingDate)

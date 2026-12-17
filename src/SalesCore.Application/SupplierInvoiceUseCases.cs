@@ -21,7 +21,11 @@ public sealed class SupplierInvoiceUseCases(IDbContextFactory<SalesCoreDbContext
         // 取引が残る仕入先なので、無効にした仕入先の請求書も受ける(販売の締め請求と同じ)
         var supplier = await db.Suppliers.SingleOrDefaultAsync(s => s.Code == request.SupplierCode)
             ?? throw new InvalidInputException($"仕入先コード {request.SupplierCode} の仕入先が無い。");
-        var number = (request.SupplierInvoiceNumber ?? "").Trim();
+        // 入力の誤り(400)を、番号や締め日の重なり(409)より先に返す(PR #46 の AIレビューの Minor)。Domain が入力を確かめてから重なりを見る。
+        // 照合で仕入に請求書を付けても、重なりで止めれば保存しない
+        var invoice = SupplierInvoice.Register(supplier, request.SupplierInvoiceNumber ?? "", closingDate, taxLines,
+            await UnmatchedAsync(db, supplier, closingDate, tracking: true), clock.Today());
+        var number = invoice.SupplierInvoiceNumber;
         if (await db.SupplierInvoices.AnyAsync(i => i.Supplier.Id == supplier.Id && i.SupplierInvoiceNumber == number))
         {
             throw new BusinessRuleException($"仕入先 {supplier.Code} の請求書番号 {number} は登録済(取り消したものを含む)。");
@@ -31,8 +35,6 @@ public sealed class SupplierInvoiceUseCases(IDbContextFactory<SalesCoreDbContext
             throw new BusinessRuleException($"仕入先 {supplier.Code} の {closingDate:yyyy-MM-dd} 締めの請求書は登録済。訂正なら、不一致の請求書を取り消してから登録し直す。");
         }
 
-        var invoice = SupplierInvoice.Register(supplier, request.SupplierInvoiceNumber ?? "", closingDate, taxLines,
-            await UnmatchedAsync(db, supplier, closingDate, tracking: true), clock.Today());
         db.Add(invoice);
         await db.SaveChangesAsync();
         return await ReadAsync(db, invoice.Id);
@@ -47,7 +49,7 @@ public sealed class SupplierInvoiceUseCases(IDbContextFactory<SalesCoreDbContext
         var invoices = await db.SupplierInvoices.AsNoTracking().Include(i => i.Supplier)
             .OrderByDescending(i => i.Id).Select(i => new { Invoice = i, Number = EF.Property<string>(i, "Number") }).ToListAsync();
         return invoices.Select(i => new SupplierInvoiceSummary(i.Invoice.Id, i.Number, i.Invoice.Supplier.Code, i.Invoice.SupplierInvoiceNumber,
-            i.Invoice.ClosingDate, i.Invoice.Status.ToString(), i.Invoice.TotalAmount.Yen)).ToList();
+            i.Invoice.ClosingDate, i.Invoice.Status.ToString(), i.Invoice.TotalAmount.Yen, i.Invoice.DueDate, i.Invoice.Unpaid.Yen)).ToList();
     }
 
     /// <summary>登録の画面の仕入先と、締め日の初期値(今日以前で最も近い締め日)。無効にした仕入先も出す(登録と同じ)。</summary>
@@ -133,7 +135,7 @@ public sealed class SupplierInvoiceUseCases(IDbContextFactory<SalesCoreDbContext
         var ids = records.Select(r => r.Id).ToList();
         var purchaseNumbers = await db.PurchaseRecords.Where(r => ids.Contains(r.Id)).OrderBy(r => r.Id).Select(r => EF.Property<string>(r, "Number")).ToListAsync();
         return new SupplierInvoiceView(invoice.Id, number, invoice.Supplier.Code, invoice.SupplierInvoiceNumber, invoice.ClosingDate, invoice.Status.ToString(),
-            invoice.TotalAmount.Yen,
+            invoice.TotalAmount.Yen, invoice.DueDate, invoice.Unpaid.Yen,
             invoice.TaxLines.OrderByDescending(l => l.TaxRate.Percent).Select(l => new SupplierInvoiceTaxLineView(l.TaxRate.Percent, l.TaxableAmount.Yen, l.TaxAmount.Yen)).ToList(),
             differences.Select(d => new SupplierInvoiceDifferenceView(d.Rate.Percent, d.InvoiceTaxable.Yen, d.PurchaseTaxable.Yen, d.InvoiceTax.Yen, d.PurchaseTax.Yen)).ToList(),
             reason, purchaseNumbers);

@@ -207,6 +207,23 @@ public sealed class SupplierInvoiceApiTests(DatabaseFixture fixture) : ApiTest(f
         Assert.Equal(HttpStatusCode.NotFound, (await accounting.GetAsync("/supplier-invoices/999999999")).StatusCode);
     }
 
+    // 入力の誤り(400)は、番号・締め日の重なり(409)より先に返す(PR #46 の AIレビューの Minor 2。検収済の入荷の 2026-12-16 の順と同じ考え方で、
+    // 直せる誤りを先に知らせる。重なりは直しても登録できないので、入力を直した後で知らせれば足りる)
+    [Fact]
+    public async Task 入力の誤りは_番号や締め日の重なりより先に返す()
+    {
+        var (_, accounting) = await SeedAsync();
+        await RegisterAsync(accounting, Invoice("INV-0630", L(10m, 0m, 0m)));
+
+        var noLines = await AssertProblem(accounting, "/supplier-invoices", HttpStatusCode.BadRequest, Invoice("INV-0630", []));
+        Assert.Contains("1行以上", noLines.Detail);
+        var noNumber = await AssertProblem(accounting, "/supplier-invoices", HttpStatusCode.BadRequest, Invoice("", L(10m, 0m, 0m)));
+        Assert.Contains("請求書番号を入れる", noNumber.Detail);
+        var tooLong = await AssertProblem(accounting, "/supplier-invoices", HttpStatusCode.BadRequest, Invoice("INV-0630", L(10m, 1_000_000_000_000_000m, -1m)));
+        Assert.Contains("15桁", tooLong.Detail);
+        Assert.Equal(1, await Db.SupplierInvoices.CountAsync());
+    }
+
     // ── 同時の操作 ──
     // 仕入より先に届いた 6/30 締めの請求書(照合する仕入が無く不一致)を照合し直す間に、7/31 締めの請求書が同じ仕入
     // (締め日以前の未照合)を先に照合した。仕入の版数で後の方が止まる(止めないと、1つの仕入が2枚の請求書で照合される)
