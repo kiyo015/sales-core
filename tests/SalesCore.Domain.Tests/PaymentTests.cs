@@ -156,6 +156,16 @@ public class PaymentTests
         Assert.Equal(440m, july.Unpaid.Yen);
     }
 
+    // 同じ請求書が2度渡されたら、二重に充てずに止める(ユースケースの検索を誤った時の守り。PR #47 の AIレビューの Minor 1)
+    [Fact]
+    public void 同じ請求書が2度渡されたら充てない()
+    {
+        var (june, _) = June();
+
+        Assert.Throws<BusinessRuleException>(() => Pay(1000m, june, june));
+        Assert.Equal(952m, june.Unpaid.Yen);
+    }
+
     [Fact]
     public void ほかの仕入先の請求書には充てない()
     {

@@ -66,7 +66,7 @@ public sealed class PaymentApiTests(DatabaseFixture fixture) : ApiTest(fixture)
     private static Task<PaymentView> PayAsync(HttpClient api, decimal amount, DateOnly? paidOn = null) =>
         Send<PaymentView>(api, "/payments", new RegisterPayment("S001", paidOn ?? Today, amount), HttpStatusCode.Created);
 
-    private static async Task<(decimal June, decimal July)> UnpaidAsync(HttpClient api, long june, long july) =>
+    private static async Task<(decimal? June, decimal? July)> UnpaidAsync(HttpClient api, long june, long july) =>
         ((await Get<SupplierInvoiceView>(api, $"/supplier-invoices/{june}")).UnpaidAmount, (await Get<SupplierInvoiceView>(api, $"/supplier-invoices/{july}")).UnpaidAmount);
 
     // 完了条件(API)。不一致の請求書には充てず、照合済の未払の合計を超える支払は拒む(2026-12-17 本人の決定。前払は持たない)
@@ -76,7 +76,7 @@ public sealed class PaymentApiTests(DatabaseFixture fixture) : ApiTest(fixture)
         var (purchasing, june, b) = await JuneAsync();
         var unmatched = await JulyAsync(purchasing, b, tax: -2m); // 仕入先の消費税が1円違う
         Assert.Equal("Unmatched", unmatched.Status);
-        Assert.Equal((D(7, 31), 952m), (june.DueDate, june.UnpaidAmount)); // 月末締め翌月末払い
+        Assert.Equal<(DateOnly, decimal?)>((D(7, 31), 952m), (june.DueDate, june.UnpaidAmount)); // 月末締め翌月末払い
         var accounting = Accounting();
 
         var over = await AssertProblem(accounting, "/payments", HttpStatusCode.Conflict, new RegisterPayment("S001", Today, 953m));
@@ -87,7 +87,7 @@ public sealed class PaymentApiTests(DatabaseFixture fixture) : ApiTest(fixture)
         Assert.Matches(@"^PY-\d{6}$", payment.Number);
         Assert.Equal(("S001", Today, 952m, false), (payment.SupplierCode, payment.PaidOn, payment.Amount, payment.IsCancelled));
         Assert.Equal([new PaymentAllocationView(june.Id, june.Number, "INV-0630", D(6, 30), 952m)], payment.Allocations);
-        Assert.Equal((0m, -36m), await UnpaidAsync(accounting, june.Id, unmatched.Id)); // 不一致の請求書には充てない
+        Assert.Equal<(decimal?, decimal?)>((0m, null), await UnpaidAsync(accounting, june.Id, unmatched.Id)); // 不一致の請求書には充てず、未払も出さない(PR #47 の Minor 4)
 
         // 照合済の未払が残っていない仕入先には払えない(不一致の請求書しか無い)
         await AssertProblem(accounting, "/payments", HttpStatusCode.Conflict, new RegisterPayment("S001", Today, 1m));
@@ -113,7 +113,7 @@ public sealed class PaymentApiTests(DatabaseFixture fixture) : ApiTest(fixture)
         Assert.Equal(
             [new PaymentAllocationView(july.Id, july.Number, july.SupplierInvoiceNumber, D(7, 31), -37m), new PaymentAllocationView(june.Id, june.Number, "INV-0630", D(6, 30), 537m)],
             payment.Allocations);
-        Assert.Equal((415m, 0m), await UnpaidAsync(accounting, june.Id, july.Id));
+        Assert.Equal<(decimal?, decimal?)>((415m, 0m), await UnpaidAsync(accounting, june.Id, july.Id));
         User = TestUser.With(Roles.Purchasing);
         Assert.Equivalent(payment, await Get<PaymentView>(Api(), $"/payments/{payment.Id}"), strict: true); // 参照は全員
 
@@ -121,7 +121,7 @@ public sealed class PaymentApiTests(DatabaseFixture fixture) : ApiTest(fixture)
 
         Assert.Equal((Today, -500m, payment.Number), (reversal.PaidOn, reversal.Amount, reversal.Reverses?.Number));
         Assert.Equal([37m, -537m], reversal.Allocations.Select(a => a.Amount));
-        Assert.Equal((952m, -37m), await UnpaidAsync(accounting, june.Id, july.Id));
+        Assert.Equal<(decimal?, decimal?)>((952m, -37m), await UnpaidAsync(accounting, june.Id, july.Id));
         var original = await Get<PaymentView>(accounting, $"/payments/{payment.Id}");
         Assert.Equal((true, reversal.Number), (original.IsCancelled, original.ReversedBy?.Number));
         Assert.Equal(
@@ -132,7 +132,7 @@ public sealed class PaymentApiTests(DatabaseFixture fixture) : ApiTest(fixture)
 
         var again = await PayAsync(accounting, 915m); // 952 − 37
         Assert.Equal([-37m, 952m], again.Allocations.Select(a => a.Amount));
-        Assert.Equal((0m, 0m), await UnpaidAsync(accounting, june.Id, july.Id));
+        Assert.Equal<(decimal?, decimal?)>((0m, 0m), await UnpaidAsync(accounting, june.Id, july.Id));
     }
 
     // 省いた入力は既定値にせず、理由を返す。何も保存しない
@@ -218,6 +218,6 @@ public sealed class PaymentApiTests(DatabaseFixture fixture) : ApiTest(fixture)
 
         var error = await Assert.ThrowsAnyAsync<DbUpdateException>(() => stale.SaveChangesAsync());
         Assert.Equal(409, OperationError.From(error)!.Status);
-        Assert.Equal(952m, (await Get<SupplierInvoiceView>(Accounting(), $"/supplier-invoices/{june.Id}")).UnpaidAmount);
+        Assert.Equal<decimal?>(952m, (await Get<SupplierInvoiceView>(Accounting(), $"/supplier-invoices/{june.Id}")).UnpaidAmount);
     }
 }

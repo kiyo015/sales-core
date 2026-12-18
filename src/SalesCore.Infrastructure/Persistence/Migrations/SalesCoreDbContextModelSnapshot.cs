@@ -581,6 +581,88 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SalesCore.Domain.PayableBalance", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Closing")
+                        .HasPrecision(15)
+                        .HasColumnType("numeric(15,0)")
+                        .HasColumnName("closing");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<long>("MonthlyClosingId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("monthly_closing_id");
+
+                    b.Property<decimal>("Opening")
+                        .HasPrecision(15)
+                        .HasColumnType("numeric(15,0)")
+                        .HasColumnName("opening");
+
+                    b.Property<decimal>("Paid")
+                        .HasPrecision(15)
+                        .HasColumnType("numeric(15,0)")
+                        .HasColumnName("paid");
+
+                    b.Property<decimal>("Purchases")
+                        .HasPrecision(15)
+                        .HasColumnType("numeric(15,0)")
+                        .HasColumnName("purchases");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<long>("SupplierId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<decimal>("Tax")
+                        .HasPrecision(15)
+                        .HasColumnType("numeric(15,0)")
+                        .HasColumnName("tax");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SupplierId");
+
+                    b.HasIndex("MonthlyClosingId", "SupplierId")
+                        .IsUnique();
+
+                    b.ToTable("payable_balances", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_payable_balances_closing", "closing = opening + purchases + tax - paid");
+                        });
+                });
+
             modelBuilder.Entity("SalesCore.Domain.Payment", b =>
                 {
                     b.Property<long>("Id")
@@ -2823,6 +2905,23 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("SalesCore.Domain.PayableBalance", b =>
+                {
+                    b.HasOne("SalesCore.Domain.MonthlyClosing", null)
+                        .WithMany("Payables")
+                        .HasForeignKey("MonthlyClosingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SalesCore.Domain.Supplier", "Supplier")
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Supplier");
+                });
+
             modelBuilder.Entity("SalesCore.Domain.Payment", b =>
                 {
                     b.HasOne("SalesCore.Domain.Payment", "Reverses")
@@ -3310,6 +3409,8 @@ namespace SalesCore.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("SalesCore.Domain.MonthlyClosing", b =>
                 {
                     b.Navigation("Balances");
+
+                    b.Navigation("Payables");
                 });
 
             modelBuilder.Entity("SalesCore.Domain.Payment", b =>

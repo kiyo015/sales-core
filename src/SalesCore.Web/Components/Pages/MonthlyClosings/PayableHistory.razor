@@ -1,0 +1,50 @@
+@page "/payable-balances/{Code}"
+@rendermode PageRenderMode.Interactive
+@inherits OperationPage
+@inject MonthlyClosingUseCases Months
+
+@* 仕入先の買掛金の残高の推移(締めた月の古い順)。全員が見られる(2026-12-18 本人の決定。売掛金の推移と同じ形)。
+   期首も月の額も0の月は行が無い(月次締めが行を作らない) *@
+
+<PageTitle>買掛金の残高</PageTitle>
+
+<h1>@(history is null ? Code : $"{history.SupplierCode} {history.SupplierName}") の買掛金の残高</h1>
+
+<ErrorMessage Error="Error" />
+
+@if (history is not null)
+{
+    <table class="history">
+        <thead>
+            <tr><th>締めた月</th><th>期首（円）</th><th>仕入（円）</th><th>消費税（円）</th><th>支払（円）</th><th>期末（円）</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var month in history.Months)
+            {
+                <tr>
+                    <td><a href="monthly-closings/@month.Year/@month.Month">@MonthlyClosingList.MonthText(month.Year, month.Month)</a></td>
+                    <td class="amount">@month.Opening.ToString("#,0")</td>
+                    <td class="amount">@month.Purchases.ToString("#,0")</td>
+                    <td class="amount">@month.Tax.ToString("#,0")</td>
+                    <td class="amount">@month.Paid.ToString("#,0")</td>
+                    <td class="amount">@month.Closing.ToString("#,0")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<p><a href="monthly-closings">締めた月の一覧へ</a></p>
+
+@code {
+    [Parameter]
+    public string Code { get; set; } = "";
+
+    private PayableHistoryView? history;
+
+    protected override Task OnParametersSetAsync()
+    {
+        history = null;
+        return RunAsync(async () => history = await Months.GetPayableHistoryAsync(Code));
+    }
+}

@@ -116,7 +116,7 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
             await CloseMonthAsync(accounting, 2025, 12, opening: "786", salesAmount: "105", tax: "11", received: "2,000", closing: "-1,098");
             await accounting.GotoAsync("/monthly-closings");
             await Expect(accounting.Locator("table.monthly-closings tbody tr"))
-                .ToHaveTextAsync([new Regex(@"2025年12月\s*-1,098$"), new Regex(@"2025年11月\s*786$"), new Regex(@"2025年10月\s*1,155$")]);
+                .ToHaveTextAsync([new Regex(@"2025年12月\s*-1,098\s*0$"), new Regex(@"2025年11月\s*786\s*0$"), new Regex(@"2025年10月\s*1,155\s*0$")]); // 買掛金の期末の合計は0(仕入が無い)
             await accounting.GotoAsync($"/receivable-balances/{_data.HeadOffice}");
             await Expect(accounting.Locator("table.history tbody tr")).ToHaveTextAsync([
                 new Regex(@"2025年10月\s*0\s*1,050\s*105\s*0\s*1,155$"),

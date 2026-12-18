@@ -25,6 +25,8 @@ public sealed class SupplierInvoiceUseCases(IDbContextFactory<SalesCoreDbContext
         // 照合で仕入に請求書を付けても、重なりで止めれば保存しない
         var invoice = SupplierInvoice.Register(supplier, request.SupplierInvoiceNumber ?? "", closingDate, taxLines,
             await UnmatchedAsync(db, supplier, closingDate, tracking: true), clock.Today());
+        // 締めた月の締め日の請求書は受けない(2026-12-18 本人の決定。照合済なら消費税が締めた月に入るため)
+        MonthlyClosing.EnsureOpen(await MonthlyClosingUseCases.LatestAsync(db), closingDate, "締め日");
         var number = invoice.SupplierInvoiceNumber;
         if (await db.SupplierInvoices.AnyAsync(i => i.Supplier.Id == supplier.Id && i.SupplierInvoiceNumber == number))
         {
@@ -49,7 +51,7 @@ public sealed class SupplierInvoiceUseCases(IDbContextFactory<SalesCoreDbContext
         var invoices = await db.SupplierInvoices.AsNoTracking().Include(i => i.Supplier)
             .OrderByDescending(i => i.Id).Select(i => new { Invoice = i, Number = EF.Property<string>(i, "Number") }).ToListAsync();
         return invoices.Select(i => new SupplierInvoiceSummary(i.Invoice.Id, i.Number, i.Invoice.Supplier.Code, i.Invoice.SupplierInvoiceNumber,
-            i.Invoice.ClosingDate, i.Invoice.Status.ToString(), i.Invoice.TotalAmount.Yen, i.Invoice.DueDate, i.Invoice.Unpaid.Yen)).ToList();
+            i.Invoice.ClosingDate, i.Invoice.Status.ToString(), i.Invoice.TotalAmount.Yen, i.Invoice.DueDate, Unpaid(i.Invoice))).ToList();
     }
 
     /// <summary>登録の画面の仕入先と、締め日の初期値(今日以前で最も近い締め日)。無効にした仕入先も出す(登録と同じ)。</summary>
@@ -75,6 +77,8 @@ public sealed class SupplierInvoiceUseCases(IDbContextFactory<SalesCoreDbContext
         Permissions.Require(user, Operation.MatchSupplierInvoice);
         await using var db = await sessions.CreateDbContextAsync();
         var invoice = await LoadAsync(db, id);
+        // 照合済になると消費税が締め日の月に入るので、締めた月の締め日の請求書は照合し直さない(2026-12-18 本人の決定。DB のトリガーは INSERT だけ見る)
+        MonthlyClosing.EnsureOpen(await MonthlyClosingUseCases.LatestAsync(db), invoice.ClosingDate, "締め日");
         invoice.Rematch(await UnmatchedAsync(db, invoice.Supplier, invoice.ClosingDate, tracking: true));
         await db.SaveChangesAsync();
         return await ReadAsync(db, id);
@@ -91,6 +95,9 @@ public sealed class SupplierInvoiceUseCases(IDbContextFactory<SalesCoreDbContext
     }
 
     // 省いた値は既定値にせず理由を返す。円未満の端数と誤った税率は 400(Money・TaxRate は ArgumentException で 500 にする)
+    // 支払を充てるのは照合済だけなので、未払も照合済だけ出す(不一致の請求書に負の未払を出さない。PR #47 の Minor 4)
+    private static decimal? Unpaid(SupplierInvoice invoice) => invoice.Status == SupplierInvoiceStatus.Matched ? invoice.Unpaid.Yen : null;
+
     private static SupplierInvoiceTaxLine TaxLine(SupplierInvoiceTaxLineInput? input)
     {
         _ = input ?? throw new InvalidInputException("税率の行が空(null)。");
@@ -135,7 +142,7 @@ public sealed class SupplierInvoiceUseCases(IDbContextFactory<SalesCoreDbContext
         var ids = records.Select(r => r.Id).ToList();
         var purchaseNumbers = await db.PurchaseRecords.Where(r => ids.Contains(r.Id)).OrderBy(r => r.Id).Select(r => EF.Property<string>(r, "Number")).ToListAsync();
         return new SupplierInvoiceView(invoice.Id, number, invoice.Supplier.Code, invoice.SupplierInvoiceNumber, invoice.ClosingDate, invoice.Status.ToString(),
-            invoice.TotalAmount.Yen, invoice.DueDate, invoice.Unpaid.Yen,
+            invoice.TotalAmount.Yen, invoice.DueDate, Unpaid(invoice),
             invoice.TaxLines.OrderByDescending(l => l.TaxRate.Percent).Select(l => new SupplierInvoiceTaxLineView(l.TaxRate.Percent, l.TaxableAmount.Yen, l.TaxAmount.Yen)).ToList(),
             differences.Select(d => new SupplierInvoiceDifferenceView(d.Rate.Percent, d.InvoiceTaxable.Yen, d.PurchaseTaxable.Yen, d.InvoiceTax.Yen, d.PurchaseTax.Yen)).ToList(),
             reason, purchaseNumbers);

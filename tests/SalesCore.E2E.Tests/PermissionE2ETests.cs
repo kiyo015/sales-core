@@ -58,7 +58,7 @@ public sealed class PermissionE2ETests(WebAppFixture app, ITestOutputHelper outp
             await LogInAsync(page, data.UserOf(role));
 
             // メニュー: 参照は全員ができるので、全員に同じ画面が出る
-            await Expect(page.Locator("nav.menu a")).ToHaveTextAsync(["トップ", "見積", "受注", "請求書", "入金", "売掛金の残高", "得意先", "商品", "得意先別単価", "倉庫", "仕入先", "仕入単価", "発注", "仕入先の請求書", "支払", "在庫", "棚卸"]);
+            await Expect(page.Locator("nav.menu a")).ToHaveTextAsync(["トップ", "見積", "受注", "請求書", "入金", "売掛金と買掛金の残高", "得意先", "商品", "得意先別単価", "倉庫", "仕入先", "仕入単価", "発注", "仕入先の請求書", "支払", "在庫", "棚卸"]);
 
             // 一覧のリンクと、リンクの先を URL で直接開いた時。出ないことを確かめる前に、読み込みが終わるのを待つ(終わる前は何も出ていない)
             await page.GotoAsync("/orders");
@@ -83,7 +83,7 @@ public sealed class PermissionE2ETests(WebAppFixture app, ITestOutputHelper outp
             await ExpectShownAsync(page.Locator("a.new-receipt"), expected.RegisterReceipt);
             await ExpectOpensAsync(page, "/receipts/new", page.Locator("#amount"), expected.RegisterReceipt);
 
-            // 売掛金の残高: 締めた月の一覧は全員、締めの欄は「月次締め」の行(締めた後の画面は MonthlyClosingPageTests)
+            // 売掛金と買掛金の残高: 締めた月の一覧は全員、締めの欄は「月次締め」の行(締めた後の画面は MonthlyClosingPageTests)
             await page.GotoAsync("/monthly-closings");
             await Expect(page.Locator("table.monthly-closings")).ToBeVisibleAsync();
             await ExpectShownAsync(page.Locator("section.close"), expected.CloseMonth);

@@ -46,6 +46,7 @@ public sealed record OperationError(int Status, string Message)
         ["IX_payments_reverses_id"] = "同じ支払の取消", // 同時に2人が取り消した時(版数より先にこちらが止めることがある。2026-12-17)
         ["IX_monthly_closings_month"] = "同じ月の月次締め", // 月次締めどうしは表のロックで1つずつだが、念のため(2026-11-26)
         ["IX_receivable_balances_monthly_closing_id_billing_customer_id"] = "1回の月次締めの同じ請求先の残高",
+        ["IX_payable_balances_monthly_closing_id_supplier_id"] = "1回の月次締めの同じ仕入先の買掛金の残高",
     };
 
     public static OperationError? From(Exception exception) => exception switch

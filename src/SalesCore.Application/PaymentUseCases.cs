@@ -28,6 +28,8 @@ public sealed class PaymentUseCases(IDbContextFactory<SalesCoreDbContext> sessio
             .Where(i => i.Supplier.Id == supplier.Id && i.Status == SupplierInvoiceStatus.Matched).ToListAsync();
 
         var payment = Payment.Register(supplier, paidOn, Money.Of(amount), invoices, clock.Today());
+        // 締めた月の日付の支払は止める(2026-12-18 本人の決定。支払日の下限はこれだけ。PR #47 の Minor 7)
+        MonthlyClosing.EnsureOpen(await MonthlyClosingUseCases.LatestAsync(db), paidOn, "支払日");
         db.Add(payment);
         await db.SaveChangesAsync();
         return await ReadAsync(db, payment.Id);
@@ -93,6 +95,7 @@ public sealed class PaymentUseCases(IDbContextFactory<SalesCoreDbContext> sessio
         var rows = await db.SupplierInvoices.AsNoTracking().Where(i => i.Supplier.Code == supplierCode && i.Status == SupplierInvoiceStatus.Matched)
             .Select(i => new { Invoice = i, Number = EF.Property<string>(i, "Number") })
             .ToListAsync();
+        // 負の請求書を先に、次に古い締め日から。締め日が同じなら登録した順(Id)で、Payment.Register が充てる順と同じにする(PR #47 の Minor 5)
         return rows.Where(r => r.Invoice.Unpaid.Yen != 0m)
             .OrderBy(r => r.Invoice.Unpaid.Yen > 0m).ThenBy(r => r.Invoice.ClosingDate).ThenBy(r => r.Invoice.Id)
             .Select(r => new UnpaidSupplierInvoiceView(r.Invoice.Id, r.Number, r.Invoice.SupplierInvoiceNumber, r.Invoice.ClosingDate, r.Invoice.DueDate, r.Invoice.Unpaid.Yen))

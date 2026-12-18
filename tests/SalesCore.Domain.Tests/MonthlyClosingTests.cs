@@ -146,7 +146,7 @@ public class MonthlyClosingTests
 
         Assert.Contains("取引の一番古い月(2026年10月)から締める", later.Message);
         Assert.Contains("取引の一番古い月(2026年10月)から締める", earlier.Message);
-        Assert.Contains("締める取引(売上・入金)が無い", none.Message);
+        Assert.Contains("締める取引(売上・入金・仕入・支払)が無い", none.Message);
     }
 
     // その月の締め日の請求書を締めていない請求先があれば、月次締めを止める(2026-11-26 本人の決定)。請求先と締め日を理由に出す

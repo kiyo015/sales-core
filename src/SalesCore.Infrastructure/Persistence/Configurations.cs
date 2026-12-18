@@ -87,6 +87,7 @@ internal static class Configurations
         ReceiptAllocations(modelBuilder.Entity<ReceiptAllocation>());
         MonthlyClosings(modelBuilder.Entity<MonthlyClosing>());
         ReceivableBalances(modelBuilder.Entity<ReceivableBalance>());
+        PayableBalances(modelBuilder.Entity<PayableBalance>());
         AuditLogs(modelBuilder.Entity<AuditLog>());
     }
 
@@ -459,6 +460,7 @@ internal static class Configurations
         b.HasIndex(m => m.Month).IsUnique();
         b.Ignore(m => m.LastDay);
         b.HasMany(m => m.Balances).WithOne().HasForeignKey("MonthlyClosingId").IsRequired();
+        b.HasMany(m => m.Payables).WithOne().HasForeignKey("MonthlyClosingId").IsRequired();
     }
 
     private static void ReceivableBalances(EntityTypeBuilder<ReceivableBalance> b)
@@ -466,6 +468,14 @@ internal static class Configurations
         b.ToTable("receivable_balances", t => t.HasCheckConstraint("ck_receivable_balances_closing", "closing = opening + sales + tax - received"));
         b.HasOne(r => r.BillingCustomer).WithMany().HasForeignKey("BillingCustomerId").IsRequired();
         b.HasIndex("MonthlyClosingId", "BillingCustomerId").IsUnique(); // 1回の月次締めに同じ請求先は1行
+    }
+
+    // 買掛金の残高(2026-12-18)。売掛金の残高と同じ形
+    private static void PayableBalances(EntityTypeBuilder<PayableBalance> b)
+    {
+        b.ToTable("payable_balances", t => t.HasCheckConstraint("ck_payable_balances_closing", "closing = opening + purchases + tax - paid"));
+        b.HasOne(p => p.Supplier).WithMany().HasForeignKey("SupplierId").IsRequired();
+        b.HasIndex("MonthlyClosingId", "SupplierId").IsUnique(); // 1回の月次締めに同じ仕入先は1行
     }
 
     // 番号は必須で重複しない。値を入れずに保存すると DB がシーケンスで振る(欠番あり。2026-10-15 決定)。

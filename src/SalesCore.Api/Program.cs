@@ -183,6 +183,8 @@ payments.MapPost("/{id:long}/cancel", async (long id, PaymentUseCases useCases) 
 
 app.MapGet("/receivable-balances/{billingCustomerCode}", (string billingCustomerCode, MonthlyClosingUseCases useCases) =>
     useCases.GetHistoryAsync(billingCustomerCode)).WithTags("月次締め");
+app.MapGet("/payable-balances/{supplierCode}", (string supplierCode, MonthlyClosingUseCases useCases) =>
+    useCases.GetPayableHistoryAsync(supplierCode)).WithTags("月次締め");
 
 app.Run();
 

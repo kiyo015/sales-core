@@ -35,10 +35,10 @@
         @* 支払期限は出すだけで、過ぎても止めない。未払は照合済だけ(2026-12-17 本人の決定) *@
         <dt>支払期限</dt>
         <dd class="due-date">@invoice.DueDate.ToString("yyyy-MM-dd")</dd>
-        @if (invoice.Status == "Matched")
+        @if (invoice.UnpaidAmount is { } unpaid)
         {
             <dt>未払（円）</dt>
-            <dd class="unpaid">@invoice.UnpaidAmount.ToString("#,0")</dd>
+            <dd class="unpaid">@unpaid.ToString("#,0")</dd>
         }
     </dl>
 

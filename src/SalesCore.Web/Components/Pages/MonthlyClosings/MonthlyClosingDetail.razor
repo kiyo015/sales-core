@@ -4,16 +4,18 @@
 @inject MonthlyClosingUseCases Months
 
 @* 締めた月の、請求先ごとの売掛金の残高と合計。全員が見られる。期末 ＝ 期首 ＋ 売上(税抜) ＋ 消費税 − 入金。負は前受。
-   請求先を選ぶと、その請求先の月ごとの推移に移る(2026-11-27 本人の決定)。締めていない月は理由を出す *@
+   請求先を選ぶと、その請求先の月ごとの推移に移る(2026-11-27 本人の決定)。締めていない月は理由を出す。
+   仕入先ごとの買掛金の残高も同じ形で出す(期末 ＝ 期首 ＋ 仕入(税抜) ＋ 消費税 − 支払。2026-12-18 本人の決定) *@
 
-<PageTitle>売掛金の残高</PageTitle>
+<PageTitle>売掛金と買掛金の残高</PageTitle>
 
-<h1>@MonthlyClosingList.MonthText(Year, Month)の売掛金の残高</h1>
+<h1>@MonthlyClosingList.MonthText(Year, Month)の売掛金と買掛金の残高</h1>
 
 <ErrorMessage Error="Error" />
 
 @if (closing is not null)
 {
+    <h2>売掛金</h2>
     <table class="balances">
         <thead>
             <tr><th>請求先</th><th>名前</th><th>期首（円）</th><th>売上（円）</th><th>消費税（円）</th><th>入金（円）</th><th>期末（円）</th></tr>
@@ -40,6 +42,37 @@
                 <td class="amount">@closing.Balances.Sum(b => b.Tax).ToString("#,0")</td>
                 <td class="amount">@closing.Balances.Sum(b => b.Received).ToString("#,0")</td>
                 <td class="amount">@closing.Balances.Sum(b => b.Closing).ToString("#,0")</td>
+            </tr>
+        </tfoot>
+    </table>
+
+    <h2>買掛金</h2>
+    <table class="payables">
+        <thead>
+            <tr><th>仕入先</th><th>名前</th><th>期首（円）</th><th>仕入（円）</th><th>消費税（円）</th><th>支払（円）</th><th>期末（円）</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var payable in closing.Payables)
+            {
+                <tr>
+                    <td><a href="payable-balances/@Uri.EscapeDataString(payable.SupplierCode)">@payable.SupplierCode</a></td>
+                    <td>@payable.SupplierName</td>
+                    <td class="amount">@payable.Opening.ToString("#,0")</td>
+                    <td class="amount">@payable.Purchases.ToString("#,0")</td>
+                    <td class="amount">@payable.Tax.ToString("#,0")</td>
+                    <td class="amount">@payable.Paid.ToString("#,0")</td>
+                    <td class="amount">@payable.Closing.ToString("#,0")</td>
+                </tr>
+            }
+        </tbody>
+        <tfoot>
+            <tr class="total">
+                <th colspan="2">合計</th>
+                <td class="amount">@closing.Payables.Sum(p => p.Opening).ToString("#,0")</td>
+                <td class="amount">@closing.Payables.Sum(p => p.Purchases).ToString("#,0")</td>
+                <td class="amount">@closing.Payables.Sum(p => p.Tax).ToString("#,0")</td>
+                <td class="amount">@closing.Payables.Sum(p => p.Paid).ToString("#,0")</td>
+                <td class="amount">@closing.Payables.Sum(p => p.Closing).ToString("#,0")</td>
             </tr>
         </tfoot>
     </table>

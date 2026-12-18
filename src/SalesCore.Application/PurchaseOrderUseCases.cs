@@ -177,6 +177,8 @@ public sealed class PurchaseOrderUseCases(IDbContextFactory<SalesCoreDbContext> 
         }).ToList();
         var today = clock.Today();
         receipt.EnsureCanInspectOn(inspectedOn, today); // 日付の誤り(400)を棚卸の検査(409)より先に返す(PR #44 の AIレビューの Minor 5)
+        // 検収日は仕入日なので、締めた月の日付では検収しない(2026-12-18 本人の決定。入荷は金額が無いので止めない)
+        MonthlyClosing.EnsureOpen(await MonthlyClosingUseCases.LatestAsync(db), inspectedOn, "検収日");
         var warehouse = receipt.PurchaseOrder.Warehouse;
         Stocktake.EnsureCanMove(warehouse, await SalesOrderUseCases.StocktakesAsync(db, warehouse), inspectedOn, "検収日");
         // 税率は合格の数がある商品だけ引く(全部不合格の商品に検収日の税率が無くても検収できる。PR #44 の AIレビューの Minor 4)
