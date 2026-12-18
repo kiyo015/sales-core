@@ -149,7 +149,7 @@ public sealed class MonthlyClosingTests : ApiTest
     // 見えないのでトリガーでは止まらず、残高から漏れる(PR #31 の AIレビューの Important)。共有のトランザクションでは同じ接続になって
     // 確かめられないので、自分の接続とトランザクションで締め(最後にコミットせずに捨てる)、保存の直前に、別の接続から待たずにロックを取りに行く
     [Fact]
-    public async Task 月次締めが読んでから保存するまで_ほかの接続は売上と入金と請求書を書けない()
+    public async Task 月次締めが読んでから保存するまで_ほかの接続は売上と入金と請求書と仕入と支払と仕入先の請求書を書けない()
     {
         await using var own = Fixture.CreateContext();
         await using var transaction = await own.Database.BeginTransactionAsync(); // コミットしないので、破棄で取り消される
@@ -167,8 +167,9 @@ public sealed class MonthlyClosingTests : ApiTest
         {
             await using var other = new NpgsqlConnection(Fixture.ConnectionString);
             await other.OpenAsync();
-            // 売上・入金・請求書の INSERT が取るロックと、ほかの月次締めが取るロック
-            foreach (var (table, mode) in new[] { ("sales_records", "ROW EXCLUSIVE"), ("receipts", "ROW EXCLUSIVE"), ("invoices", "ROW EXCLUSIVE"), ("monthly_closings", "EXCLUSIVE") })
+            // 売上・入金・請求書・仕入・支払・仕入先の請求書の INSERT が取るロックと、ほかの月次締めが取るロック(買掛金は 2026-12-18)
+            foreach (var (table, mode) in new[] { ("sales_records", "ROW EXCLUSIVE"), ("receipts", "ROW EXCLUSIVE"), ("invoices", "ROW EXCLUSIVE"),
+                ("purchase_records", "ROW EXCLUSIVE"), ("payments", "ROW EXCLUSIVE"), ("supplier_invoices", "ROW EXCLUSIVE"), ("monthly_closings", "EXCLUSIVE") })
             {
                 await using var attempt = await other.BeginTransactionAsync();
                 try
@@ -184,7 +185,7 @@ public sealed class MonthlyClosingTests : ApiTest
 
         await months.CloseAsync(2026, 10);
 
-        Assert.Equal(["sales_records", "receipts", "invoices", "monthly_closings"], blocked);
+        Assert.Equal(["sales_records", "receipts", "invoices", "purchase_records", "payments", "supplier_invoices", "monthly_closings"], blocked);
     }
 
     // 締められるのは終わった月だけで、今日は日本時間で決める。日本時間の 12/1 0時(UTC では 11/30 15時)から11月を締められる

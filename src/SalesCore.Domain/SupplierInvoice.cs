@@ -66,6 +66,11 @@ public sealed class SupplierInvoice
     /// <summary>請求書に書いてある税率ごとの税抜額と消費税(入力したもの)。</summary>
     public IReadOnlyList<SupplierInvoiceTaxLine> TaxLines => _taxLines;
 
+    /// <summary>消費税(税率ごとの行の税の合計。月次締めの買掛金に入れる)。行を読み込んでいなければ、0円と取り違えずに止める。</summary>
+    public Money TaxAmount => _taxLines.Count > 0
+        ? _taxLines.Aggregate(Money.Zero, (total, line) => total + line.TaxAmount)
+        : throw new InvalidOperationException($"仕入先の請求書 {Id} の税率ごとの行を読み込んでいない。");
+
     /// <summary>照合した仕入(照合済の時だけ)。</summary>
     public IReadOnlyList<PurchaseRecord> PurchaseRecords => _purchaseRecords;
 

@@ -346,6 +346,7 @@ erDiagram
     payments ||--o{ payment_allocations : "割当"
     supplier_invoices ||--o{ payment_allocations : "支払われる"
     suppliers ||--o{ payable_balances : "月次の残高"
+    monthly_closings ||--o{ payable_balances : "締めた月の買掛金の残高(2026-12-18)"
 
     purchase_orders {
         bigint id PK
@@ -434,12 +435,13 @@ erDiagram
     }
     payable_balances {
         bigint id PK
+        bigint monthly_closing_id FK "monthly_closing_id と supplier_id で一意(2026-12-18)"
         bigint supplier_id FK
-        char year_month UK "YYYY-MM"
-        numeric opening_balance
-        numeric purchase_amount
-        numeric payment_amount
-        numeric closing_balance
+        numeric opening "期首(前の月の期末)"
+        numeric purchases "仕入(税抜。仕入日がその月。赤伝は取り消した日の月に負)"
+        numeric tax "消費税(締め日がその月の照合済の仕入先の請求書)"
+        numeric paid "支払(支払日がその月。打ち消しは負)"
+        numeric closing "期末 = opening + purchases + tax - paid(検査制約)"
     }
 ```
 
@@ -616,6 +618,7 @@ erDiagram
 | 締め日は得意先ごとに選ぶ（5/10/15/20/25/月末） | `customers.closing_day` |
 | 締め後の訂正は**翌月に赤黒** | `sales_records.reverses_id`。確定した請求書は変えない |
 | 承認は税抜100万円以上（基準額は設定で持つ） | `sales_order_approvals` |
+| 買掛金は売掛金と同じ月次締めで確定する（2026-12-18） | `payable_balances`（`monthly_closings` の子。売掛金の `receivable_balances` と同じ形）。締めた月の日付の仕入・支払・仕入先の請求書は、トリガー `reject_closed_month` でも止める |
 | **仕入先請求書と照合してから支払う** | `supplier_invoices`と`supplier_invoice_tax_lines`を追加し、照合した仕入に `purchase_records.supplier_invoice_id` を付ける（2026-12-16。販売の請求書と売上と同じ形。`supplier_invoice_matches` は作らなかった）。支払は照合済みの請求書に割り当てる |
 
 ## まだ決めていないこと

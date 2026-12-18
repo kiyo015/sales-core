@@ -63,6 +63,11 @@ public sealed class Payment
             throw new InvalidInputException($"支払日 {paidOn:yyyy-MM-dd} は、今日({today:yyyy-MM-dd})より先にできない。", nameof(paidOn));
         }
         var targets = invoices.ToList();
+        // 同じ請求書が2度渡されたら、未払を二重に数えて充てすぎるので止める(PR #47 の Minor 1)
+        if (targets.Distinct().Count() != targets.Count)
+        {
+            throw new BusinessRuleException("同じ仕入先の請求書が2度渡された。請求書を集める条件を確かめる。");
+        }
         // 請求書を集める条件(ユースケースの検索)を誤っても、ほかの仕入先・照合済でない請求書には充てない
         foreach (var invoice in targets)
         {
@@ -75,6 +80,7 @@ public sealed class Payment
                 throw new BusinessRuleException($"仕入先の請求書 {invoice.SupplierInvoiceNumber} は照合済でない。照合済の請求書にだけ支払う。");
             }
         }
+        // 古い締め日から。締め日が同じ請求書(請求書番号を分けて送られた時)は登録した順(Id)にして、毎回同じ順に充てる(PR #47 の Minor 5)
         var open = targets.Where(i => i.Unpaid.Yen != 0m).OrderBy(i => i.ClosingDate).ThenBy(i => i.Id).ToList();
         var unpaid = open.Aggregate(Money.Zero, (sum, i) => sum + i.Unpaid);
         if (amount.Yen > unpaid.Yen)

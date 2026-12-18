@@ -112,6 +112,28 @@ internal sealed class TestScenario(SalesCoreDbContext db, string numberPrefix = 
     }
 
     /// <summary>
+    /// 仕入先の発注を、締め日の10日前に入荷・全数合格で検収して仕入にし、同じ額の仕入先の請求書(締め日)で照合する。
+    /// 単価 80円×数量・税10%(数量は消費税が円になる数にする)。月次締めの買掛金のテストで、照合済の請求書を作るのに使う。番号は DB が振る。
+    /// </summary>
+    public async Task<SupplierInvoice> AddSupplierInvoiceAsync(Supplier supplier, Warehouse warehouse, Product product, DateOnly closingDate, decimal quantity)
+    {
+        var today = closingDate.AddDays(1);
+        var purchasedOn = closingDate.AddDays(-10);
+        var order = new PurchaseOrder(supplier, warehouse, closingDate.AddDays(-20), [new PurchaseOrderLine(product, quantity, 80m)], today);
+        var receipt = order.Receive(purchasedOn, [new PurchaseLineQuantity(order.Lines[0], quantity)], today);
+        var record = receipt.Inspect(purchasedOn, receipt.Lines.Select(l => new AcceptedQuantity(l, l.Quantity)),
+            new Dictionary<Product, TaxRate> { [product] = TaxRate.Of(10m) }, today)!;
+        db.AddRange(order, receipt, record);
+        await db.SaveChangesAsync();
+        var taxable = 80m * quantity;
+        var invoice = SupplierInvoice.Register(supplier, NextNumber("SI"), closingDate,
+            [new SupplierInvoiceTaxLine(TaxRate.Of(10m), Money.Of(taxable), Money.Of(taxable / 10m))], [record], today);
+        db.Add(invoice);
+        await db.SaveChangesAsync();
+        return invoice;
+    }
+
+    /// <summary>
     /// 1つの操作(画面や API の1回の呼び出し)の終わり。保存して、メモリ上のオブジェクトを手放す。
     /// 次の操作では DB から読み直したものを使うので、保存し忘れや対応付けの漏れが結果に出る。
     /// </summary>

@@ -42,7 +42,7 @@ public class PaymentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
         Assert.Equal(("有効", "S001", "2030-08-10", "952"),
             (detail.Find(".status").TextContent.Trim(), detail.Find(".supplier").TextContent.Trim(), detail.Find(".paid-on").TextContent.Trim(), detail.Find(".amount").TextContent.Trim()));
         Assert.Equal([$"{june.Number} INV-0630 2030-06-30 952"], Rows(detail, "table.allocations"));
-        Assert.Equal((0m, -36m), await UnpaidAsync(june.Id, unmatched.Id)); // 不一致の請求書には充てない
+        Assert.Equal<(decimal?, decimal?)>((0m, null), await UnpaidAsync(june.Id, unmatched.Id)); // 不一致の請求書には充てない(未払は照合済だけ。PR #47 の Minor 4)
 
         Press(detail, "button.cancel");
         detail.WaitForAssertion(() => Assert.Single(detail.FindAll("button.confirm-cancel")), Wait);
@@ -55,7 +55,7 @@ public class PaymentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
         Assert.Equal(("打ち消し", "-952"), (reversal.Find(".status").TextContent.Trim(), reversal.Find(".amount").TextContent.Trim()));
         Assert.Single(reversal.FindAll("a.reverses"));
         Assert.Empty(reversal.FindAll("button.cancel"));
-        Assert.Equal((952m, -36m), await UnpaidAsync(june.Id, unmatched.Id));
+        Assert.Equal<(decimal?, decimal?)>((952m, null), await UnpaidAsync(june.Id, unmatched.Id));
 
         var list = _screen.Render<Payments>();
         list.WaitForAssertion(() => Assert.Equal(2, list.FindAll("table.payments tbody tr").Count), Wait);
@@ -152,7 +152,7 @@ public class PaymentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
         return (june, unmatched);
     }
 
-    private async Task<(decimal, decimal)> UnpaidAsync(long june, long unmatched)
+    private async Task<(decimal?, decimal?)> UnpaidAsync(long june, long unmatched)
     {
         var invoices = new SupplierInvoiceUseCases(Sessions(TestUser.With(Roles.Accounting)), TestUser.With(Roles.Accounting), _clock);
         return ((await invoices.GetAsync(june)).UnpaidAmount, (await invoices.GetAsync(unmatched)).UnpaidAmount);

@@ -33,7 +33,7 @@
                 <td>@SupplierInvoiceStatusText.Of(invoice.Status)</td>
                 <td class="amount">@invoice.TotalAmount.ToString("#,0")</td>
                 @* 未払は照合済だけ(照合済でない請求書には支払わない。2026-12-17 本人の決定) *@
-                <td class="amount">@(invoice.Status == "Matched" ? invoice.UnpaidAmount.ToString("#,0") : "")</td>
+                <td class="amount">@invoice.UnpaidAmount?.ToString("#,0")</td>
             </tr>
         }
     </tbody>

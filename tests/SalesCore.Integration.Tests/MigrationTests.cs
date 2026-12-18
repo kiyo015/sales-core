@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using SalesCore.Domain;
 using SalesCore.Infrastructure.Persistence.Identity;
+using SalesCore.Infrastructure.Persistence.Migrations;
 
 namespace SalesCore.Integration.Tests;
 
@@ -34,7 +36,7 @@ public class MigrationTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         Assert.Equal(
             new[]
             {
-                "__EFMigrationsHistory", "audit_logs", "customer_prices", "customers", "goods_receipt_lines", "goods_receipts", "invoice_tax_summaries", "invoices", "monthly_closings", "payment_allocations", "payments", "products",
+                "__EFMigrationsHistory", "audit_logs", "customer_prices", "customers", "goods_receipt_lines", "goods_receipts", "invoice_tax_summaries", "invoices", "monthly_closings", "payable_balances", "payment_allocations", "payments", "products",
                 "purchase_order_lines", "purchase_orders", "purchase_record_lines", "purchase_records", "quotation_lines", "quotations", "receipt_allocations", "receipts", "receivable_balances",
                 "sales_order_lines", "sales_orders",
                 "sales_record_lines", "sales_records", "shipment_lines", "shipments", "stock_movements", "stocks", "stocktake_lines", "stocktakes", "supplier_invoice_tax_lines", "supplier_invoices", "supplier_prices", "suppliers", "tax_categories", "tax_rates", "warehouses",
@@ -95,5 +97,40 @@ public class MigrationTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             .SqlQueryRaw<string>($"SELECT \"MigrationId\" AS \"Value\" FROM {Schema}.__identity_migrations_history ORDER BY 1")
             .ToListAsync();
         Assert.Equal(migrations[..^1], applied);
+    }
+
+    // AddPayments で既存の仕入先の請求書に入れた支払期限は、Domain の Supplier.DueDateFor と同じ日になる(PR #47 の AIレビューの Minor 2)。
+    // 境目: 2月の末日、31日払い(月末)、10日払い、3か月後で年をまたぐ、当月払い。セッションのタイムゾーンによらない
+    [Theory]
+    [InlineData("UTC")]
+    [InlineData("Pacific/Kiritimati")] // UTC+14。日付が時刻つきに変わると前日・翌日にずれる誤りが見える
+    public async Task 既存の請求書の支払期限を入れるSQLは_Domainと同じ日を入れる(string timeZone)
+    {
+        var today = new DateOnly(2031, 1, 1);
+        var suppliers = new[]
+        {
+            new Supplier("S031", "月末締め翌月末払い", 31),
+            new Supplier("S020", "20日締め翌月10日払い", 20, 1, 10),
+            new Supplier("S315", "15日締め3か月後末払い", 15, 3, 31),
+            new Supplier("S015", "15日締め当月末払い", 15, 0, 31),
+        };
+        var invoices = suppliers.SelectMany(s => new[] { 1, 2, 11, 12 }.Select(month => SupplierInvoice.Register(
+            s, $"{s.Code}-{month}", s.ClosingDateIn(2030, month), [new(TaxRate.Of(10m), Money.Of(100m), Money.Of(10m))], [], today))).ToList();
+        Db.AddRange(suppliers);
+        Db.AddRange(invoices);
+        await Db.SaveChangesAsync();
+        await Db.Database.ExecuteSqlRawAsync("UPDATE supplier_invoices SET due_date = '2000-01-01'");
+
+        await Db.Database.ExecuteSqlAsync($"SELECT set_config('TimeZone', {timeZone}, true)");
+        // 適用済みのマイグレーションは書き換えない(migration スキル)ので、private の定数をそのまま読む
+        var fillDueDates = (string)typeof(AddPayments).GetField("FillDueDates", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetRawConstantValue()!;
+        await Db.Database.ExecuteSqlRawAsync(fillDueDates);
+
+        Db.ChangeTracker.Clear();
+        var filled = await Db.SupplierInvoices.AsNoTracking().Include(i => i.Supplier).ToListAsync();
+        Assert.Equal(16, filled.Count);
+        Assert.All(filled, i => Assert.Equal(i.Supplier.DueDateFor(i.ClosingDate), i.DueDate));
+        Assert.Contains(filled, i => i.DueDate == new DateOnly(2030, 3, 31)); // 2/28 締め翌月末
+        Assert.Contains(filled, i => i.DueDate == new DateOnly(2031, 3, 31)); // 12/15 締め3か月後末
     }
 }

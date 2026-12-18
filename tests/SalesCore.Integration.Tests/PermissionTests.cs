@@ -125,6 +125,7 @@ public class PermissionTests(DatabaseFixture fixture) : DatabaseTest(fixture)
             ("SupplierInvoiceUseCases.GetAsync", u => u.SupplierInvoices.GetAsync(NoSuchId)),
             ("PaymentUseCases.ListAsync", u => u.Payments.ListAsync()), // 2026-12-17
             ("PaymentUseCases.GetAsync", u => u.Payments.GetAsync(NoSuchId)),
+            ("MonthlyClosingUseCases.GetPayableHistoryAsync", u => u.Months.GetPayableHistoryAsync("NO-SUCH")), // 買掛金の残高の推移(2026-12-18)
         ],
         // 2026-12-17 に作った(役割は 2026-12-03 本人の決定。照合と支払は経理)。検査を通れば、入力の誤り(空の仕入先)・無い id で止まる(何も変えない)
         ["支払の登録・取消"] =

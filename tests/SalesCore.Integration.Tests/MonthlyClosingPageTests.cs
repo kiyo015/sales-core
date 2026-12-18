@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using SalesCore.Application;
@@ -35,7 +36,7 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
         page.WaitForAssertion(() => Assert.EndsWith("/monthly-closings/2030/10", Navigation.Uri), Wait);
         var list = Open<MonthlyClosingList>(Roles.Accounting);
         list.WaitForAssertion(() => Assert.Equal("2030年11月", list.Find(".next-month").TextContent), Wait);
-        Assert.Equal(["2030年10月 1,155"], list.FindAll("table.monthly-closings tbody tr").Select(Text));
+        Assert.Equal(["2030年10月 1,155 0"], list.FindAll("table.monthly-closings tbody tr").Select(Text)); // 売掛金と買掛金の期末の合計
         Assert.False(list.Find("button.close-month").HasAttribute("disabled")); // 日本時間では11月は終わっている
 
         list.Find("button.close-month").Click();
@@ -45,7 +46,7 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
         page.WaitForAssertion(() => Assert.Equal("2030年12月", page.Find(".next-month").TextContent), Wait);
         Assert.True(page.Find("button.close-month").HasAttribute("disabled"));
         Assert.Contains("月末を過ぎてから", page.Find(".not-ended").TextContent);
-        Assert.Equal(["2030年11月 2,165", "2030年10月 1,155"], page.FindAll("table.monthly-closings tbody tr").Select(Text)); // 新しい順
+        Assert.Equal(["2030年11月 2,165 0", "2030年10月 1,155 0"], page.FindAll("table.monthly-closings tbody tr").Select(Text)); // 新しい順
     }
 
     // 締められない理由(締め忘れなど)は、画面に出して移らない
@@ -80,7 +81,7 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
 
         var page = Open<MonthlyClosingList>(Roles.Accounting);
 
-        page.WaitForAssertion(() => Assert.Contains("締める取引（売上・入金）がありません", page.Find("section.close").TextContent), Wait);
+        page.WaitForAssertion(() => Assert.Contains("締める取引（売上・入金・仕入・支払）がありません", page.Find("section.close").TextContent), Wait);
         Assert.Empty(page.FindAll("button.close-month"));
         Assert.Empty(page.FindAll("table.monthly-closings tbody tr"));
     }
@@ -97,7 +98,7 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
         var page = Screen([Roles.Accounting], months).Render<MonthlyClosingList>();
 
         page.WaitForAssertion(() => Assert.Contains("サーバーで問題が起きた", page.Find(".operation-error").TextContent), Wait);
-        Assert.Equal(["2030年10月 1,155"], page.FindAll("table.monthly-closings tbody tr").Select(Text));
+        Assert.Equal(["2030年10月 1,155 0"], page.FindAll("table.monthly-closings tbody tr").Select(Text));
         Assert.Empty(page.FindAll("section.close"));
     }
 
@@ -125,7 +126,7 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
 
         var page = Open<MonthlyClosingList>(Roles.Sales);
 
-        page.WaitForAssertion(() => Assert.Equal(["2030年10月 1,155"], page.FindAll("table.monthly-closings tbody tr").Select(Text)), Wait);
+        page.WaitForAssertion(() => Assert.Equal(["2030年10月 1,155 0"], page.FindAll("table.monthly-closings tbody tr").Select(Text)), Wait);
         Assert.Empty(page.FindAll("button.close-month"));
         Assert.Empty(page.FindAll(".operation-error"));
     }
@@ -154,6 +155,33 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
             history.FindAll("table.history tbody tr").Select(Text));
     }
 
+    // 月の詳細に、仕入先ごとの買掛金の残高と合計も出し、仕入先を選ぶと推移に移れる(2026-12-18 本人の決定。売掛金と同じ形)。
+    // 部品メーカー S001: 10月 800 ＋ 税80 ＝ 880。11月 880 ＋ 1,600 ＋ 税160 − 11/15 の500 ＝ 2,140。一覧の買掛金の期末の合計も
+    [Fact]
+    public async Task 月の詳細に仕入先ごとの買掛金の残高と合計を出し_仕入先の推移に移れる()
+    {
+        await AddTransactionsAsync();
+        await AddPurchasesAsync();
+        await Months(Roles.Accounting).CloseAsync(2030, 10);
+        await Months(Roles.Accounting).CloseAsync(2030, 11);
+
+        var detail = Screen([Roles.Sales]).Render<MonthlyClosingDetail>(p => p.Add(d => d.Year, 2030).Add(d => d.Month, 11));
+
+        detail.WaitForAssertion(() => Assert.Equal(["S001 部品メーカー 880 1,600 160 500 2,140"], detail.FindAll("table.payables tbody tr").Select(Text)), Wait);
+        Assert.Equal("合計 880 1,600 160 500 2,140", Text(detail.Find("table.payables tfoot tr")));
+        Assert.Equal("payable-balances/S001", detail.Find("table.payables tbody a").GetAttribute("href"));
+        Assert.Equal(2, detail.FindAll("table.balances tbody tr").Count); // 売掛金の表はそのまま
+
+        var history = Screen([Roles.Sales]).Render<PayableHistory>(p => p.Add(h => h.Code, "S001"));
+
+        history.WaitForAssertion(() => Assert.Contains("S001 部品メーカー", history.Find("h1").TextContent), Wait);
+        Assert.Equal(
+            ["2030年10月 0 800 80 0 880", "2030年11月 880 1,600 160 500 2,140"],
+            history.FindAll("table.history tbody tr").Select(Text));
+        var list = Open<MonthlyClosingList>(Roles.Sales);
+        list.WaitForAssertion(() => Assert.Equal(["2030年11月 2,165 2,140", "2030年10月 1,155 880"], list.FindAll("table.monthly-closings tbody tr").Select(Text)), Wait);
+    }
+
     // 締めていない月を URL で開いても、残高は出さずに理由を出す(2026-11-27 本人の決定)
     [Fact]
     public async Task 締めていない月を開くと_理由を出す()
@@ -179,6 +207,21 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
         await scenario.EndRequestAsync();
         await Receipts(Roles.Accounting).RegisterAsync(new RegisterReceipt("C001", new DateOnly(2030, 11, 5), 1000m));
         await Receipts(Roles.Accounting).RegisterAsync(new RegisterReceipt("C003", new DateOnly(2030, 11, 10), 300m));
+    }
+
+    // 部品メーカー S001 の 10/31 締め(10/21 にボルト10)と 11/30 締め(11/20 にボルト20)を照合し、11/15 に500円を払う
+    private async Task AddPurchasesAsync()
+    {
+        var scenario = new TestScenario(Db);
+        var supplier = new Supplier("S001", "部品メーカー", 31);
+        Db.Add(supplier);
+        var warehouse = await Db.Warehouses.SingleAsync(w => w.Code == "W01");
+        var bolt = await Db.Products.SingleAsync(p => p.Code == "P001");
+        await scenario.AddSupplierInvoiceAsync(supplier, warehouse, bolt, new DateOnly(2030, 10, 31), 10m);
+        await scenario.AddSupplierInvoiceAsync(supplier, warehouse, bolt, new DateOnly(2030, 11, 30), 20m);
+        await scenario.EndRequestAsync();
+        await new PaymentUseCases(Sessions(TestUser.With(Roles.Accounting)), TestUser.With(Roles.Accounting), _clock)
+            .RegisterAsync(new RegisterPayment("S001", new DateOnly(2030, 11, 15), 500m));
     }
 
     private IRenderedComponent<TPage> Open<TPage>(params string[] roles) where TPage : IComponent => Screen(roles).Render<TPage>();

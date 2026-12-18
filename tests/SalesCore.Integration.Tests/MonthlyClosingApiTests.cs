@@ -60,7 +60,7 @@ public sealed class MonthlyClosingApiTests : ApiTest
         await Send<MonthlyClosingView>(api, "/monthly-closings", new CloseMonth(2026, 11), HttpStatusCode.Created);
 
         Assert.Equal(new NextClosingView(2026, 12, false), await Get<NextClosingView>(api, "/monthly-closings/next")); // 12月はまだ終わっていない
-        Assert.Equal([new MonthlyClosingSummary(2026, 11, 702m), new MonthlyClosingSummary(2026, 10, 971m)], await Get<List<MonthlyClosingSummary>>(api, "/monthly-closings")); // 新しい順
+        Assert.Equal([new MonthlyClosingSummary(2026, 11, 702m, 0m), new MonthlyClosingSummary(2026, 10, 971m, 0m)], await Get<List<MonthlyClosingSummary>>(api, "/monthly-closings")); // 新しい順
         var november = await Get<MonthlyClosingView>(api, "/monthly-closings/2026/11");
         Assert.Equal((2026, 11), (november.Year, november.Month));
         Assert.Equal([("C001", "本社", 855m, 210m, 21m, 500m, 586m), ("C003", "別の会社", 116m, 0m, 0m, 0m, 116m)], november.Balances.Select(Row));

@@ -8,11 +8,11 @@ public sealed record SupplierInvoiceTaxLineInput(decimal? TaxRate, decimal? Taxa
 
 /// <summary>
 /// 仕入先の請求書。差額と照合する仕入の番号は、照合済なら照合した仕入、不一致なら今照合したらどうなるか(締め日以前の未照合の仕入)。
-/// 取消は差額も仕入も出さない。
+/// 取消は差額も仕入も出さない。未払は照合済だけ出し、ほかは null(支払を充てない請求書。PR #47 の AIレビューの Minor 4)。
 /// </summary>
 public sealed record SupplierInvoiceView(
     long Id, string Number, string SupplierCode, string SupplierInvoiceNumber, DateOnly ClosingDate, string Status, decimal TotalAmount,
-    DateOnly DueDate, decimal UnpaidAmount, IReadOnlyList<SupplierInvoiceTaxLineView> TaxLines, IReadOnlyList<SupplierInvoiceDifferenceView> Differences, string? Reason,
+    DateOnly DueDate, decimal? UnpaidAmount, IReadOnlyList<SupplierInvoiceTaxLineView> TaxLines, IReadOnlyList<SupplierInvoiceDifferenceView> Differences, string? Reason,
     IReadOnlyList<string> PurchaseNumbers);
 
 public sealed record SupplierInvoiceTaxLineView(decimal TaxRate, decimal TaxableAmount, decimal TaxAmount);
@@ -23,4 +23,4 @@ public sealed record SupplierInvoiceDifferenceView(decimal TaxRate, decimal Invo
 public sealed record SupplierClosingView(string Code, string Name, bool IsActive, DateOnly LatestClosingDate);
 
 public sealed record SupplierInvoiceSummary(
-    long Id, string Number, string SupplierCode, string SupplierInvoiceNumber, DateOnly ClosingDate, string Status, decimal TotalAmount, DateOnly DueDate, decimal UnpaidAmount);
+    long Id, string Number, string SupplierCode, string SupplierInvoiceNumber, DateOnly ClosingDate, string Status, decimal TotalAmount, DateOnly DueDate, decimal? UnpaidAmount);

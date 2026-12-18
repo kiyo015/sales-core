@@ -200,6 +200,9 @@ public sealed class PurchaseRecord
     public DateOnly CountedOn => Reverses?.RecordedOn
         ?? (ReversesId is null ? RecordedOn : throw new InvalidOperationException($"赤伝 {Id} の元の仕入を読み込んでいない。"));
 
+    /// <summary>照合済か(仕入先の請求書が付いている)。月次締めの照合待ちの検査に使う。</summary>
+    public bool IsMatched => SupplierInvoiceId is not null || SupplierInvoice is not null;
+
     /// <summary>照合済の仕入先の請求書を付ける(<see cref="SupplierInvoice"/> の照合だけが呼ぶ)。</summary>
     internal void MatchTo(SupplierInvoice invoice) => SupplierInvoice = invoice;
 

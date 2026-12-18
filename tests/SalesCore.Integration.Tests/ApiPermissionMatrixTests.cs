@@ -39,6 +39,7 @@ public sealed class ApiPermissionMatrixTests : ApiTest
             ("GET /monthly-closings/", "/monthly-closings", null),
             ("GET /monthly-closings/{year:int}/{month:int}", "/monthly-closings/2026/1", null),
             ("GET /receivable-balances/{billingCustomerCode}", "/receivable-balances/NO-SUCH", null),
+            ("GET /payable-balances/{supplierCode}", "/payable-balances/NO-SUCH", null),
         ],
         ["見積の登録・変更・提出・失注・受注化"] =
         [
