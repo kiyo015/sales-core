@@ -42,7 +42,7 @@ public sealed class MonthlyClosing
     /// 買掛金も同じ形で、仕入は仕入日の月に税抜で、消費税は照合済の仕入先の請求書の締め日の月に、支払は支払日の月に入れる(2026-12-18 本人の決定)。
     /// </summary>
     /// <param name="previous">前の月の月次締め(残高を読み込んだもの)。最初の締めは null。</param>
-    /// <param name="firstTransactionDate">売上・入金の一番古い日付。最初の締めだけで使う(その月から締める)。</param>
+    /// <param name="firstTransactionDate">売上・入金・仕入・支払の一番古い日付。最初の締めだけで使う(その月から締める)。</param>
     /// <param name="salesRecords">その月の売上と、月末までの未請求の売上(締め忘れの検査に使う)。</param>
     /// <param name="invoices">請求書(締め日がその月のものの税を入れる。締め忘れの検査にはその月以後の締め日のものも使う)。</param>
     /// <param name="receipts">その月の入金(打ち消しの入金も)。</param>
@@ -51,7 +51,7 @@ public sealed class MonthlyClosing
     /// <param name="payments">その月の支払(打ち消しの支払も)。</param>
     public static MonthlyClosing Close(int year, int month, DateOnly today, MonthlyClosing? previous, DateOnly? firstTransactionDate,
         IEnumerable<SalesRecord> salesRecords, IEnumerable<Invoice> invoices, IEnumerable<Receipt> receipts,
-        IEnumerable<PurchaseRecord>? purchaseRecords = null, IEnumerable<SupplierInvoice>? supplierInvoices = null, IEnumerable<Payment>? payments = null)
+        IEnumerable<PurchaseRecord> purchaseRecords, IEnumerable<SupplierInvoice> supplierInvoices, IEnumerable<Payment> payments)
     {
         if (year is < 1 or > 9998 || month is < 1 or > 12)
         {
@@ -82,9 +82,9 @@ public sealed class MonthlyClosing
         var sales = salesRecords.ToList();
         var billed = invoices.ToList();
         var paid = receipts.ToList();
-        var purchases = (purchaseRecords ?? []).ToList();
-        var matched = (supplierInvoices ?? []).Where(i => i.Status == SupplierInvoiceStatus.Matched).ToList();
-        var settled = (payments ?? []).ToList();
+        var purchases = purchaseRecords.ToList();
+        var matched = supplierInvoices.Where(i => i.Status == SupplierInvoiceStatus.Matched).ToList();
+        var settled = payments.ToList();
         EnsureBilled(year, month, sales, billed);
         EnsureMatched(year, month, purchases, matched);
 

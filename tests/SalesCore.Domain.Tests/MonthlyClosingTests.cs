@@ -32,7 +32,7 @@ public class MonthlyClosingTests
 
     private static MonthlyClosing Close(int year, int month, MonthlyClosing? previous, IEnumerable<SalesRecord> sales,
         IEnumerable<Invoice> invoices, IEnumerable<Receipt> receipts, DateOnly? first = null, DateOnly? today = null) =>
-        MonthlyClosing.Close(year, month, today ?? Today, previous, first ?? new DateOnly(year, month, 1), sales, invoices, receipts);
+        MonthlyClosing.Close(year, month, today ?? Today, previous, first ?? new DateOnly(year, month, 1), sales, invoices, receipts, [], [], []);
 
     private static (string Code, decimal Opening, decimal Sales, decimal Tax, decimal Received, decimal Closing) Row(ReceivableBalance b) =>
         (b.BillingCustomer.Code, b.Opening.Yen, b.Sales.Yen, b.Tax.Yen, b.Received.Yen, b.Closing.Yen);
@@ -142,7 +142,7 @@ public class MonthlyClosingTests
     {
         var later = Assert.Throws<BusinessRuleException>(() => Close(2026, 11, null, [], [], [], first: new DateOnly(2026, 10, 31)));
         var earlier = Assert.Throws<BusinessRuleException>(() => Close(2026, 9, null, [], [], [], first: new DateOnly(2026, 10, 1)));
-        var none = Assert.Throws<BusinessRuleException>(() => MonthlyClosing.Close(2026, 10, Today, null, null, [], [], []));
+        var none = Assert.Throws<BusinessRuleException>(() => MonthlyClosing.Close(2026, 10, Today, null, null, [], [], [], [], [], []));
 
         Assert.Contains("取引の一番古い月(2026年10月)から締める", later.Message);
         Assert.Contains("取引の一番古い月(2026年10月)から締める", earlier.Message);
