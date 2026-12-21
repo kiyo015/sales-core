@@ -264,6 +264,41 @@ public sealed class PayableClosingTests(DatabaseFixture fixture) : ApiTest(fixtu
         Assert.Equal(new OperationError(409, "月次締めした月の日付になった。読み直してからやり直す。"), OperationError.From(error));
     }
 
+    // 照合し直しは請求書の行の UPDATE なので、INSERT のトリガーは見ない。状態が照合済に変わる UPDATE は、締め日が締めた月なら DB が止める
+    // (2026-12-21 本人の決定)。S002 の 6/30 締めの請求書は照合する仕入が無く不一致のまま、6月の締めを止めない(S002 に未照合の仕入が無い)。
+    // 締めた月の請求書に充てる支払(払った額の UPDATE)は止めない(完了条件のテストの 7/31 の支払)
+    [Fact]
+    public async Task 締めた月の日付の請求書が照合済に変わるUPDATEはDBが止める()
+    {
+        var order = await OrderAsync();
+        await JunePurchasesAsync(order);
+        await JuneInvoiceAsync();
+        var other = await InvoiceAsync("S002", "INV-S002-0630", D(6, 30), new SupplierInvoiceTaxLineInput(10m, 100m, 10m));
+        Assert.Equal("Unmatched", other.Status);
+        await CloseAsync(6);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            Db.Database.ExecuteSqlAsync($"UPDATE supplier_invoices SET status = 'Matched' WHERE id = {other.Id}"));
+
+        Assert.Equal("ck_closed_month", error.ConstraintName);
+        Assert.Contains("supplier_invoices.closing_date 2030-06-30 は、月次締めした 2030-06 以前の日付", error.MessageText);
+    }
+
+    // 止めるのは照合済に変わる UPDATE だけ。締めた月の不一致の請求書の取消(状態が取消に変わる UPDATE)は、買掛金に入らないので止めない
+    [Fact]
+    public async Task 締めた月の日付の不一致の請求書は取り消せる()
+    {
+        var order = await OrderAsync();
+        await JunePurchasesAsync(order);
+        await JuneInvoiceAsync();
+        var other = await InvoiceAsync("S002", "INV-S002-0630", D(6, 30), new SupplierInvoiceTaxLineInput(10m, 100m, 10m));
+        await CloseAsync(6);
+
+        var cancelled = await Send<SupplierInvoiceView>(Accounting(), $"/supplier-invoices/{other.Id}/cancel");
+
+        Assert.Equal("Cancelled", cancelled.Status);
+    }
+
     // マイグレーション AddPayableBalances は、売掛金だけを確定した月次締めの月に仕入・支払・照合済の請求書があれば止める
     // (2026-12-18 本人の決定。その月の買掛金の残高が無いまま、次の月の期首が0になるため)。ここでは締めた後に同じ SQL を流して確かめる
     [Fact]
