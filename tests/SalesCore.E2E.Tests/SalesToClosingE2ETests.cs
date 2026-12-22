@@ -23,16 +23,16 @@ namespace SalesCore.E2E.Tests;
 /// </para>
 /// <para>
 /// 月次締めは全部の請求先を一度に締め、取引の一番古い月から順にしか締められない。ほかのテストの取引は 2026年10月以後なので、
-/// この月次締めに入らず、締めた月(2025年12月まで)に止められもしない。DB は実行の始めに作り直す(WebAppFixture)。
+/// この月次締めに入らず、締めた月(2026年3月まで)に止められもしない。DB は実行の始めに作り直す(WebAppFixture)。
 /// </para>
 /// <para>
 /// 段階4の端から端まで(Day75 の完了条件)も、このクラスに置く。月次締めは DB に1つで、締めた月の日付は入れられないので、
-/// 2026年1月〜3月を締める段階4のテストは、2025年12月まで締める段階3のテストの後に流す(<see cref="DeclarationOrderer"/>。書いた順)。
+/// 2026年1月〜3月を締める段階4のテストは、2025年12月まで締める段階3のテストの後に流す(<see cref="OrderAttribute"/> の番号の順)。
 /// 段階4のテストだけを流しても通る(取引の一番古い月が2026年1月になる)。
 /// </para>
 /// </summary>
 [Collection(WebCollection.Name)]
-[TestCaseOrderer("SalesCore.E2E.Tests.DeclarationOrderer", "SalesCore.E2E.Tests")]
+[TestCaseOrderer("SalesCore.E2E.Tests.NumberedOrderer", "SalesCore.E2E.Tests")]
 public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper output) : IAsyncLifetime
 {
     private readonly RequestFailures _failures = new();
@@ -47,7 +47,7 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
         await app.SetClockAsync(null); // 利用者を作らないテストも、本当の今日で動く(利用者を作るテストは、始めにも戻す)
     }
 
-    [Fact]
+    [Fact, Order(1)]
     public async Task 見積から出荷_締め_入金_繰越_月次締めまで通り_結合テストと同じ金額になる()
     {
         try
@@ -158,7 +158,7 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
     /// 売掛金(本社): 1月にボルト110箱 11,550 ＋ 税1,155 ＝ 12,705。入金は無いので2月・3月も 12,705
     /// </para>
     /// </summary>
-    [Fact]
+    [Fact, Order(2)]
     public async Task 受注から在庫不足_発注_検収_出荷_照合_支払_月次締めまで通り_買掛金が結合テストと同じ金額になる()
     {
         var supplier = $"S{_data.Warehouse[1..]}";
@@ -323,7 +323,9 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
     private async Task ClosePayablesAsync(IPage page, int year, int month, string supplier, string[] receivable, string[] payable)
     {
         await page.GotoAsync("/monthly-closings");
-        await Expect(page.Locator(".next-month")).ToHaveTextAsync($"{year}年{month}月");
+        var next = await page.Locator(".next-month").InnerTextAsync();
+        // 段階3のテストが途中で落ちると、締め残した月(2025年)が次になる。原因がこのテストに無いことを、落ちた理由で分かるようにする
+        Assert.True(next == $"{year}年{month}月", $"次に締める月が {year}年{month}月 でなく {next}。2025年の月なら、段階3のテスト(見積から月次締めまで)が締め終わっていない。先にそちらの失敗を見る。");
         await page.ClickAsync("button.close-month");
         await WaitForPageAsync(page, new Regex($"/monthly-closings/{year}/{month}$"));
         await Expect(page.Locator("table.balances tbody tr", new() { HasText = _data.HeadOffice }).Locator("td"))
@@ -388,11 +390,18 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
     }
 }
 
+/// <summary>クラスの中でテストを流す順(小さい番号が先)。付けていないテストは最後。</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class OrderAttribute(int number) : Attribute
+{
+    public int Number { get; } = number;
+}
+
 /// <summary>
-/// クラスの中のテストを、書いた順(メタデータの順)に流す。月次締めは DB に1つなので、締める月の早いテストを先にする(<see cref="SalesToClosingE2ETests"/>)。
+/// クラスの中のテストを <see cref="OrderAttribute"/> の番号の順に流す。月次締めは DB に1つなので、締める月の早いテストを先にする(<see cref="SalesToClosingE2ETests"/>)。
 /// </summary>
-public sealed class DeclarationOrderer : ITestCaseOrderer
+public sealed class NumberedOrderer : ITestCaseOrderer
 {
     public IEnumerable<TTestCase> OrderTestCases<TTestCase>(IEnumerable<TTestCase> testCases) where TTestCase : ITestCase =>
-        testCases.OrderBy(t => t.TestMethod.Method.ToRuntimeMethod().MetadataToken);
+        testCases.OrderBy(t => t.TestMethod.Method.GetCustomAttributes(typeof(OrderAttribute)).SingleOrDefault()?.GetNamedArgument<int>(nameof(OrderAttribute.Number)) ?? int.MaxValue);
 }
