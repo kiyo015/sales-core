@@ -182,11 +182,15 @@ payments.MapPost("/{id:long}/cancel", async (long id, PaymentUseCases useCases) 
 });
 
 app.MapGet("/receivable-balances/{billingCustomerCode}", (string billingCustomerCode, MonthlyClosingUseCases useCases) =>
-    useCases.GetHistoryAsync(billingCustomerCode)).WithTags("月次締め");
+    useCases.GetHistoryAsync(CodeInPath(billingCustomerCode))).WithTags("月次締め");
 app.MapGet("/payable-balances/{supplierCode}", (string supplierCode, MonthlyClosingUseCases useCases) =>
-    useCases.GetPayableHistoryAsync(supplierCode)).WithTags("月次締め");
+    useCases.GetPayableHistoryAsync(CodeInPath(supplierCode))).WithTags("月次締め");
 
 app.Run();
+
+// パスに入れたコード。サーバーは「/」(%2F)だけを戻さずに渡すので、画面(Blazor)と同じに戻す。
+// 「%2F」の3文字を含むコードとは見分けられず、そのコードは開けない(画面と同じ。2026-12-22 本人の決定)
+static string CodeInPath(string value) => value.Replace("%2F", "/", StringComparison.OrdinalIgnoreCase);
 
 // 401 には、求める認証の方式(Bearer のトークン)を付ける(HTTP の決まり)
 static IResult Problem(HttpContext context, int status, string detail)

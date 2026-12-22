@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc;
 using SalesCore.Application;
+using SalesCore.Domain;
 
 namespace SalesCore.Integration.Tests;
 
@@ -87,6 +88,26 @@ public sealed class MonthlyClosingApiTests : ApiTest
         Assert.Single((await Get<ReceivableHistoryView>(api, "/receivable-balances/C003")).Months);
         await AssertProblem(api, "/monthly-closings", HttpStatusCode.Forbidden, new CloseMonth(2026, 11));
         Assert.Equal(HttpStatusCode.Forbidden, (await api.GetAsync("/monthly-closings/next")).StatusCode);
+    }
+
+    // コードは URL のパスに入る。「/」は %2F で届き、サーバーは戻さないので、画面と同じに戻して探す(2026-12-22 本人の決定)
+    [Theory]
+    [InlineData("A/1")]
+    [InlineData("A#1")]
+    [InlineData("A?1")]
+    [InlineData("A%1")]
+    [InlineData("A+1")]
+    [InlineData("A&1")]
+    [InlineData("A 1")]
+    [InlineData("/ #?%+&")]
+    public async Task 記号を含むコードの_売掛金と買掛金の残高の推移を開ける(string code)
+    {
+        Db.AddRange(new Customer(code, "記号の得意先", 31), new Supplier(code, "記号の仕入先", 31));
+        await Db.SaveChangesAsync();
+        var api = Accounting();
+
+        Assert.Equal(code, (await Get<ReceivableHistoryView>(api, $"/receivable-balances/{Uri.EscapeDataString(code)}")).BillingCustomerCode);
+        Assert.Equal(code, (await Get<PayableHistoryView>(api, $"/payable-balances/{Uri.EscapeDataString(code)}")).SupplierCode);
     }
 
     // 締めていない月は出さない(2026-11-27 本人の決定)。請求先でない得意先(支店)と、無い請求先も 404

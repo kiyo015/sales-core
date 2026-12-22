@@ -81,7 +81,7 @@ Claude Code に、下の依頼をそのまま渡す。どれも、止まらな�
 - 見積・入金の一覧と詳細、売掛金の残高（締めた月の一覧・月の請求先ごとの残高・請求先の推移）は、どの役割でも見られる
 
 - 開発用 DB にマスタが無ければ、管理者で得意先・商品・倉庫を先に登録する。税区分はマイグレーションが入れる
-- 同じ確認は、端から端までのテスト（`tests/SalesCore.E2E.Tests` の `PermissionE2ETests`、段階3の操作は `Stage3PermissionE2ETests`）が毎回行っている。テスト用の DB `salescore_e2e_test` を作る手順も「DBの準備」の5にある
+- 同じ確認は、端から端までのテスト（`tests/SalesCore.E2E.Tests` の `PermissionE2ETests`、段階3の操作は `Stage3PermissionE2ETests`、段階4の操作は `Stage4PermissionE2ETests`）が毎回行っている。テスト用の DB `salescore_e2e_test` を作る手順も「DBの準備」の5にある
 
 ## 7. 見積から入金までを手で試す（段階3）
 

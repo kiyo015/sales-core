@@ -182,6 +182,25 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
         list.WaitForAssertion(() => Assert.Equal(["2030年11月 2,165 2,140", "2030年10月 1,155 880"], list.FindAll("table.monthly-closings tbody tr").Select(Text)), Wait);
     }
 
+    // コードには / # ? % も使えるので、推移へのリンクはエスケープする(開けることは端から端までの CodeSymbolE2ETests)
+    [Fact]
+    public async Task 記号を含むコードの推移へのリンクは_エスケープする()
+    {
+        const string code = "/ #?%+&";
+        await AddTransactionsAsync();
+        var supplier = new Supplier(code, "記号の仕入先", 31);
+        Db.AddRange(new Customer(code, "記号の得意先", 31), supplier);
+        await new TestScenario(Db).AddSupplierInvoiceAsync(supplier, await Db.Warehouses.SingleAsync(w => w.Code == "W01"), await Db.Products.SingleAsync(p => p.Code == "P001"), new DateOnly(2030, 10, 31), 10m);
+        await Receipts(Roles.Accounting).RegisterAsync(new RegisterReceipt(code, new DateOnly(2030, 10, 5), 300m));
+        await Months(Roles.Accounting).CloseAsync(2030, 10);
+
+        var detail = Screen([Roles.Sales]).Render<MonthlyClosingDetail>(p => p.Add(d => d.Year, 2030).Add(d => d.Month, 10));
+
+        detail.WaitForAssertion(() => Assert.Contains(detail.FindAll("table.balances tbody a"), a => a.TextContent == code), Wait);
+        Assert.Contains("receivable-balances/%2F%20%23%3F%25%2B%26", detail.FindAll("table.balances tbody a").Select(a => a.GetAttribute("href")));
+        Assert.Equal("payable-balances/%2F%20%23%3F%25%2B%26", detail.Find("table.payables tbody a").GetAttribute("href"));
+    }
+
     // 締めていない月を URL で開いても、残高は出さずに理由を出す(2026-11-27 本人の決定)
     [Fact]
     public async Task 締めていない月を開くと_理由を出す()
