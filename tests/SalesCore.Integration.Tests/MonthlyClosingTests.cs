@@ -202,8 +202,10 @@ public sealed class MonthlyClosingTests : ApiTest
         await months.ListAsync();
         await months.GetAsync(2026, 10);
 
-        Assert.Contains(log.Commands, sql => sql.Contains("JOIN payable_balances")); // 記録できていない、ではないこと
-        Assert.DoesNotContain(log.Commands, sql => sql.Contains("JOIN receivable_balances") && sql.Contains("JOIN payable_balances"));
+        // 一覧は合計だけを出すので、1つの SQL でも行は増えない
+        var rows = log.Commands.Where(sql => sql.StartsWith("SELECT") && !sql.Contains("sum(")).ToList();
+        Assert.Contains(rows, sql => sql.Contains("payable_balances")); // 記録できていない、ではないこと
+        Assert.DoesNotContain(rows, sql => sql.Contains("receivable_balances") && sql.Contains("payable_balances"));
     }
 
     private sealed class SqlLog : DbCommandInterceptor

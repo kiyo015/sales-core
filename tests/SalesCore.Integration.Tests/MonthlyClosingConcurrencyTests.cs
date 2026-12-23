@@ -98,9 +98,13 @@ public sealed class MonthlyClosingConcurrencyTests(ConcurrencySchema schema) : I
     }
 
     // 照合し直しだけは、仕入 → 仕入先の請求書の順に書く(登録は逆)ので、月次締めのロックの順と逆になる(2026-12-23 本人の決定で受け入れた)。
-    // 本当にデッドロックになり、PostgreSQL が片方を止める。止まった方は 409 で「やり直す」と出て、やり直せば通る
-    [Fact]
-    public async Task 照合し直しの途中で月次締めが始まるとデッドロックになり_止まった方は409で_やり直せば通る()
+    // 本当にデッドロックになり、PostgreSQL が片方を止める。止まった方は 409 で「やり直す」と出て、やり直せば通る。
+    // 止まるのは、待ち始めて1秒(deadlock_timeout)で調べた時に互いに待っていた方。先に待つ月次締めが普通は止まり、
+    // 照合し直しが1秒より後に待ち始めると、照合し直しが止まる。機械が重いと前者が後者になるので、前者はどちらが止まってもよい形で確かめる
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task 照合し直しの途中で月次締めが始まるとデッドロックになり_止まった方は409で_やり直せば通る(int secondsBeforeNextWrite)
     {
         var write = await PrepareAsync("照合し直し");
         Task<Exception?>? closing = null;
@@ -108,17 +112,37 @@ public sealed class MonthlyClosingConcurrencyTests(ConcurrencySchema schema) : I
         {
             closing = Record.ExceptionAsync(() => CloseAsync());
             await WaitForLockAsync(Closer, closing);
+            await Task.Delay(TimeSpan.FromSeconds(secondsBeforeNextWrite));
         });
 
         var writeError = await Record.ExceptionAsync(() => write(Sessions(Writer, interrupted)));
         var closingError = await closing!.WaitAsync(Limit);
 
-        var stopped = Assert.Single(new[] { writeError, closingError }, e => e is not null)!;
-        Assert.Equal(PostgresErrorCodes.DeadlockDetected, (stopped as PostgresException ?? stopped.InnerException as PostgresException)?.SqlState);
-        Assert.Equal(new OperationError(409, "ほかの操作と重なった。やり直す。"), OperationError.From(stopped));
-        // どちらが止まるかは PostgreSQL が決める。照合し直しが止まった時、月次締めは照合していない請求書で止まるはずなので、ここには来ない
-        Assert.NotNull(closingError);
+        var rematchStopped = writeError is not null;
+        if (secondsBeforeNextWrite > 0) Assert.True(rematchStopped, "照合し直しが止まる場面を作れていない");
+        var stopped = rematchStopped ? writeError : closingError;
+        Assert.Equal(PostgresErrorCodes.DeadlockDetected, (stopped?.GetBaseException() as PostgresException)?.SqlState);
+        Assert.Equal(new OperationError(409, "ほかの操作と重なった。やり直す。"), OperationError.From(stopped!));
+        if (rematchStopped)
+        {
+            Assert.IsAssignableFrom<BusinessRuleException>(closingError); // 照合し直しが取り消されたので、月次締めは照合待ちの仕入で止まる
+            await write(Sessions(Writer));
+        }
         await CloseAsync();
+    }
+
+    // 一覧はロックを取らずに読む。月と残高を別の SQL で読むと、間に新しい月が締められた時、締めてある月の残高まで全部 0円になった(PR #51 の AIレビューの Minor 2)
+    [Fact]
+    public async Task 一覧を読んでいる間に次の月が締められても_締めてある月の残高は変わらない()
+    {
+        await using (var db = Context("seed")) await new TestScenario(db).SeedMastersAsync();
+        await Receipts(Sessions("seed")).RegisterAsync(new RegisterReceipt("C003", new DateOnly(2030, 5, 1), 100m)); // 前受なので残高は −100円
+        await new MonthlyClosingUseCases(Sessions("seed"), _clock, _admin).CloseAsync(2030, 5);
+
+        var list = await new MonthlyClosingUseCases(Sessions("reader", new AfterFirstRead(() => CloseAsync())), _clock, _admin).ListAsync();
+
+        Assert.Equal([new MonthlyClosingSummary(2030, 5, -100m, 0m)], list);
+        Assert.Equal(2, (await new MonthlyClosingUseCases(Sessions("reader"), _clock, _admin).ListAsync()).Count); // 間に6月が締まっている
     }
 
     /// <summary>操作の前のデータを確定して、操作を返す。操作は渡したセッションで1回だけ行う。</summary>
@@ -226,6 +250,23 @@ public sealed class MonthlyClosingConcurrencyTests(ConcurrencySchema schema) : I
     public Task InitializeAsync() => schema.ClearAsync();
 
     public Task DisposeAsync() => Task.CompletedTask;
+
+    /// <summary>最初の問い合わせを DB が返し始めた直後に、1回だけ割り込む。</summary>
+    private sealed class AfterFirstRead(Func<Task> action) : DbCommandInterceptor
+    {
+        private bool _done;
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (!_done)
+            {
+                _done = true;
+                await action();
+            }
+            return result;
+        }
+    }
 
     /// <summary>月次締めがロックする表のどれかに最初に書いた直後(トランザクションの途中)に、1回だけ割り込む。</summary>
     private sealed class AfterFirstWrite(Func<Task> action) : DbCommandInterceptor

@@ -50,13 +50,15 @@ public sealed class MonthlyClosingUseCases(IDbContextFactory<SalesCoreDbContext>
     }
 
     /// <summary>締めた月の一覧(新しい順)。期末は請求先の期末の合計、買掛金の期末は仕入先の期末の合計。</summary>
-    // ponytail: 全部の月の残高を読んで足す(月に請求先の数の行)。年が重なって重くなったら、合計を DB で出す
+    // 合計まで1つの SQL で出す。ロックを取らずに読むので、月と残高を別の SQL で読むと、間に締められた新しい月の行が混ざって
+    // 締めてある月まで 0円になった(PR #51 の AIレビュー)。(decimal)(object) は、円の列をそのまま足すための書き方(Money のままでは SQL にできない)
     public async Task<IReadOnlyList<MonthlyClosingSummary>> ListAsync()
     {
         Permissions.Require(user, Operation.ViewReceivableBalance);
         await using var db = await sessions.CreateDbContextAsync();
-        var closings = await db.MonthlyClosings.AsNoTracking().Include(m => m.Balances).Include(m => m.Payables).AsSplitQuery().OrderByDescending(m => m.Month).ToListAsync();
-        return closings.Select(m => new MonthlyClosingSummary(m.Month.Year, m.Month.Month, m.Balances.Sum(b => b.Closing.Yen), m.Payables.Sum(p => p.Closing.Yen))).ToList();
+        return await db.MonthlyClosings.OrderByDescending(m => m.Month)
+            .Select(m => new MonthlyClosingSummary(m.Month.Year, m.Month.Month, m.Balances.Sum(b => (decimal)(object)b.Closing), m.Payables.Sum(p => (decimal)(object)p.Closing)))
+            .ToListAsync();
     }
 
     /// <summary>締めた月の請求先ごとの残高と仕入先ごとの買掛金の残高。締めていない月は出さない(2026-11-27・2026-12-18 本人の決定)。</summary>
@@ -127,7 +129,8 @@ public sealed class MonthlyClosingUseCases(IDbContextFactory<SalesCoreDbContext>
 
     private static DateOnly? Min(DateOnly? a, DateOnly? b) => a is null ? b : b is null ? a : a < b ? a : b;
 
-    // 売掛金と買掛金を1つの SQL で読むと、請求先の数×仕入先の数の行になるので分ける。締めた月は変わらないので、分けて読んでも食い違わない
+    // 売掛金と買掛金を1つの SQL で読むと、請求先の数×仕入先の数の行になるので分ける。
+    // 分けて読んでよいのは、1つの月に絞る時か、締めのロックの中だけ(締めた月は変わらない)。月を並べて読むと、間に締められた月の行が混ざる
     private static IQueryable<MonthlyClosing> WithBalances(IQueryable<MonthlyClosing> closings) =>
         closings.Include(m => m.Balances).ThenInclude(b => b.BillingCustomer).Include(m => m.Payables).ThenInclude(p => p.Supplier).AsSplitQuery();
 

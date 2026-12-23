@@ -107,7 +107,6 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
     public async Task 締めた月の一覧を読めない時は_理由を出して締めの欄を出さない()
     {
         await AddTransactionsAsync();
-        await Months(Roles.Accounting).CloseAsync(2030, 10); // 締めた月が無いと、残高の表は読まれない(月とは別の SQL で読む)
         // 残高の表は一覧だけが読む
         var months = new MonthlyClosingUseCases(new TestSessions(() => CreateAnotherSession(new FailQuery("receivable_balances"))), _clock, TestUser.With(Roles.Accounting));
 

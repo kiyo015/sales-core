@@ -150,11 +150,13 @@ public class ReceiptPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
     }
 
     // 画面の検査だけで拒むこと(2026-12-23 本人の決定)。ユースケースは管理者で通るようにして、入口の検査に頼れなくする
-    [Fact]
-    public async Task 登録の画面は_入口の検査に頼らずに営業を拒む()
+    [Theory]
+    [InlineData(Roles.Sales)]
+    [InlineData(Roles.Purchasing)]
+    public async Task 登録の画面は_入口の検査に頼らずに営業と購買を拒む(string role)
     {
         await AddInvoicesAsync();
-        var page = Screen([Roles.Sales], Receipts(Roles.Admin)).Render<NewReceipt>();
+        var page = Screen([role], Receipts(Roles.Admin)).Render<NewReceipt>();
 
         page.WaitForAssertion(() => Assert.Contains("RegisterReceipt", page.Find("[role=alert]").TextContent), Wait);
         Assert.Empty(page.FindAll("#amount"));

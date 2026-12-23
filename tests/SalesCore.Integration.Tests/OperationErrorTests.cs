@@ -54,7 +54,7 @@ public class OperationErrorTests(DatabaseFixture fixture) : DatabaseTest(fixture
     }
 
     // 月次締めの表のロックと、書く側の順番が逆になると PostgreSQL がデッドロックで片方を止める(40P01)。理由の無い 500 にせず、
-    // やり直せばよい 409 にする(保存の時は DbUpdateException の内側、月次締めのロックの時は PostgresException のまま。PR #31 の AIレビュー)
+    // やり直せばよい 409 にする(月次締めのロックの時は PostgresException のまま、保存の時は EF が2段に包む。PR #31 の AIレビュー・2026-12-23)
     [Fact]
     public void デッドロックで止められたら_やり直す409にする()
     {
@@ -63,6 +63,8 @@ public class OperationErrorTests(DatabaseFixture fixture) : DatabaseTest(fixture
 
         Assert.Equal(expected, OperationError.From(deadlock));
         Assert.Equal(expected, OperationError.From(new DbUpdateException("内部の情報", deadlock)));
+        Assert.Equal(expected, OperationError.From(new InvalidOperationException("内部の情報", new DbUpdateException("内部の情報", deadlock))));
+        Assert.Null(OperationError.From(new InvalidOperationException("内部の情報"))); // デッドロックでなければ、理由を見せない
     }
 
     // 排他制約の違反は、得意先別単価の制約だけ「単価と期間が重なる」にする。税率の重なりを単価の理由にしない(PR #24 の AIレビュー)
