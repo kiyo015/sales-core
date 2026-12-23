@@ -31,7 +31,7 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
         var page = Open<MonthlyClosingList>(Roles.Accounting);
         page.WaitForAssertion(() => Assert.Equal("2030年10月", page.Find(".next-month").TextContent), Wait); // 取引の一番古い月
 
-        page.Find("button.close-month").Click();
+        Press(page, "button.close-month");
 
         page.WaitForAssertion(() => Assert.EndsWith("/monthly-closings/2030/10", Navigation.Uri), Wait);
         var list = Open<MonthlyClosingList>(Roles.Accounting);
@@ -39,7 +39,7 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
         Assert.Equal(["2030年10月 1,155 0"], list.FindAll("table.monthly-closings tbody tr").Select(Text)); // 売掛金と買掛金の期末の合計
         Assert.False(list.Find("button.close-month").HasAttribute("disabled")); // 日本時間では11月は終わっている
 
-        list.Find("button.close-month").Click();
+        Press(list, "button.close-month");
 
         list.WaitForAssertion(() => Assert.EndsWith("/monthly-closings/2030/11", Navigation.Uri), Wait); // 締め終わってから次の画面で DB を使う
         page = Open<MonthlyClosingList>(Roles.Accounting);
@@ -67,7 +67,7 @@ public class MonthlyClosingPageTests(DatabaseFixture fixture) : DatabaseTest(fix
         var page = Open<MonthlyClosingList>(Roles.Accounting);
         page.WaitForAssertion(() => Assert.Equal("2030年11月", page.Find(".next-month").TextContent), Wait);
 
-        page.Find("button.close-month").Click();
+        Press(page, "button.close-month");
 
         page.WaitForAssertion(() => Assert.Contains("C001(2030-11-30 締め)", page.Find(".operation-error").TextContent), Wait);
         Assert.EndsWith("/", Navigation.Uri);

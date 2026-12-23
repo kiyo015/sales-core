@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -186,6 +187,37 @@ public sealed class MonthlyClosingTests : ApiTest
         await months.CloseAsync(2026, 10);
 
         Assert.Equal(["sales_records", "receipts", "invoices", "purchase_records", "payments", "supplier_invoices", "monthly_closings"], blocked);
+    }
+
+    // 売掛金と買掛金の残高を1つの SQL で読むと、請求先の数×仕入先の数の行になる(100社ずつで1万行。締めのロックが長引く。2026-12-23 に測って分かった)
+    [Fact]
+    public async Task 売掛金と買掛金の残高は_別々のSQLで読む()
+    {
+        await new TestScenario(Db).SeedMastersAsync();
+        await Pay(Api(), new DateOnly(2026, 10, 5), 100m);
+        var log = new SqlLog();
+        var months = new MonthlyClosingUseCases(new TestSessions(() => CreateAnotherSession(User, log)), new FixedClock(Now), User!);
+
+        await months.CloseAsync(2026, 10);
+        await months.ListAsync();
+        await months.GetAsync(2026, 10);
+
+        // 一覧は合計だけを出すので、1つの SQL でも行は増えない
+        var rows = log.Commands.Where(sql => sql.StartsWith("SELECT") && !sql.Contains("sum(")).ToList();
+        Assert.Contains(rows, sql => sql.Contains("payable_balances")); // 記録できていない、ではないこと
+        Assert.DoesNotContain(rows, sql => sql.Contains("receivable_balances") && sql.Contains("payable_balances"));
+    }
+
+    private sealed class SqlLog : DbCommandInterceptor
+    {
+        public List<string> Commands { get; } = [];
+
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
     }
 
     // 締められるのは終わった月だけで、今日は日本時間で決める。日本時間の 12/1 0時(UTC では 11/30 15時)から11月を締められる

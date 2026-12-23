@@ -40,7 +40,7 @@ public class InvoicePageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
 
         Type(page, "#billing-customer", "C001");
         page.WaitForAssertion(() => Assert.Equal("2030-10-31", page.Find("#closing-date").GetAttribute("value")), Wait);
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Matches(@"/invoices/\d+$", Navigation.Uri), Wait);
         var id = long.Parse(Navigation.Uri.Split('/').Last());
@@ -80,7 +80,7 @@ public class InvoicePageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
 
         Type(page, "#billing-customer", "C003");
         page.WaitForAssertion(() => Assert.Equal("2030-10-31", page.Find("#closing-date").GetAttribute("value")), Wait);
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("請求する売上が無い", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal("409", page.Find("[role=alert]").GetAttribute("data-status"));
@@ -96,7 +96,7 @@ public class InvoicePageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
 
         Type(page, "#billing-customer", "C001");
         Type(page, "#closing-date", "2026-10-30");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("締め日は月末", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal("400", page.Find("[role=alert]").GetAttribute("data-status"));
@@ -109,7 +109,7 @@ public class InvoicePageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
         var page = OpenNew(Roles.Accounting);
         WaitForForm(page);
 
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("請求先を選んでください。", page.Find(".validation-errors").TextContent), Wait);
         Assert.Contains("締め日を入れてください。", page.Find(".validation-errors").TextContent);
@@ -123,7 +123,7 @@ public class InvoicePageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
         await SeedShippedAsync();
         var page = OpenNew(Roles.Accounting);
         WaitForForm(page);
-        page.Find("form").Submit();
+        SubmitForm(page);
         page.WaitForAssertion(() => Assert.Contains("請求先を選んでください。", page.Find(".validation-errors").TextContent), Wait);
 
         Type(page, "#billing-customer", "C001");
@@ -141,7 +141,7 @@ public class InvoicePageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
 
         Type(page, "#billing-customer", "C001");
         Type(page, "#closing-date", "");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("締め日を入れてください。", page.Find(".validation-errors").TextContent), Wait);
         Assert.Empty(page.FindAll("[role=alert]"));

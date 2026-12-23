@@ -32,7 +32,7 @@ public class PurchasingPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
     {
         await SeedAsync();
         var form = Open<NewPurchaseOrder>(Roles.Purchasing);
-        form.WaitForAssertion(() => Assert.NotEmpty(form.FindAll("#supplier option[value=S001]")), Wait);
+        WaitForOptions(form);
         Type(form, "#supplier", "S001");
         Type(form, "#warehouse", "W01");
         Type(form, "#product-0", "P001");
@@ -86,7 +86,7 @@ public class PurchasingPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
     {
         await SeedAsync();
         var form = Open<NewPurchaseOrder>(Roles.Purchasing);
-        form.WaitForAssertion(() => Assert.NotEmpty(form.FindAll("#supplier option[value=S001]")), Wait);
+        WaitForOptions(form);
         Assert.Equal("2030-07-01", form.Find("#ordered-on").GetAttribute("value")); // 日本時間の今日
 
         // 仕入先を先に選ぶ。商品を先に選ぶと、その問い合わせの終わりが画面に出ないまま仕入先の問い合わせが重なり、
@@ -113,7 +113,7 @@ public class PurchasingPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
     {
         await SeedAsync();
         var form = Open<NewPurchaseOrder>(Roles.Purchasing);
-        form.WaitForAssertion(() => Assert.NotEmpty(form.FindAll("#supplier option[value=S001]")), Wait);
+        WaitForOptions(form);
         Type(form, "#supplier", "S001");
         Type(form, "#product-0", "P001");
         form.WaitForAssertion(() => Assert.Equal("80.00", form.Find("#unit-cost-0").GetAttribute("value")), Wait);
@@ -143,7 +143,7 @@ public class PurchasingPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
     {
         await SeedAsync();
         var form = Open<NewPurchaseOrder>(Roles.Purchasing);
-        form.WaitForAssertion(() => Assert.NotEmpty(form.FindAll("#supplier option[value=S001]")), Wait);
+        WaitForOptions(form);
         Type(form, "#supplier", "S001");
         Type(form, "#warehouse", "W01");
         Type(form, "#product-0", "P001");
@@ -374,6 +374,10 @@ public class PurchasingPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         page.WaitForAssertion(() => Assert.Equal(2, Rows(page, "table.lines", 5).Length), Wait);
         return page;
     }
+
+    // 商品は最後に読む。仕入先は先に出るので、仕入先を待つだけだと読んでいる途中で入れてしまう(同じ接続で落ちる。2026-12-23 に遅らせて分かった)
+    private static void WaitForOptions(IRenderedComponent<NewPurchaseOrder> page) =>
+        page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("#product-0 option[value=P001]")), Wait);
 
     private IRenderedComponent<TPage> Open<TPage>(params string[] roles) where TPage : IComponent
     {

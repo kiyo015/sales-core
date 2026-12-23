@@ -17,11 +17,12 @@ public sealed class MonthlyClosingUseCases(IDbContextFactory<SalesCoreDbContext>
         await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync() : null;
         // 締めている間は、売上・入金・請求書・仕入・支払・仕入先の請求書を書かせない(書き終わるのを待ってから読む)。月次締めどうしも1つずつ。
         // 書く側が先に月次締めの行を読んで通っても、この後に保存しようとすれば DB のトリガー(締めた月の日付を止める)が止める。
-        // ponytail: 表ごとロックする。締めは月に1回で短いので、書く側を少し待たせるだけ。書く側と順番が逆になってデッドロックしたら、PostgreSQL が片方を止める(やり直せばよい)
-        await db.Database.ExecuteSqlRawAsync("LOCK TABLE monthly_closings IN EXCLUSIVE MODE; LOCK TABLE sales_records, receipts, invoices, purchase_records, payments, supplier_invoices IN SHARE MODE");
+        // 表の順は、書く側が書く順(請求書 → 入金 → 売上、支払 → 仕入先の請求書 → 仕入)に合わせる。逆だと互いに待ち合い、PostgreSQL が片方を止める
+        // (2026-12-23 本人の決定。MonthlyClosingConcurrencyTests)。照合し直しだけは 仕入 → 仕入先の請求書 と書くので逆が残り、止まった方が 409 になる(やり直せば通る)
+        // ponytail: 表ごとロックする。締めは月に1回で短いので、書く側を少し待たせるだけ
+        await db.Database.ExecuteSqlRawAsync("LOCK TABLE monthly_closings IN EXCLUSIVE MODE; LOCK TABLE invoices, receipts, sales_records, payments, supplier_invoices, purchase_records IN SHARE MODE");
 
-        var previous = await db.MonthlyClosings.Include(m => m.Balances).ThenInclude(b => b.BillingCustomer)
-            .Include(m => m.Payables).ThenInclude(p => p.Supplier).OrderByDescending(m => m.Month).FirstOrDefaultAsync();
+        var previous = await WithBalances(db.MonthlyClosings).OrderByDescending(m => m.Month).FirstOrDefaultAsync();
         var first = new DateOnly(Math.Clamp(year, 1, 9998), Math.Clamp(month, 1, 12), 1); // 範囲外の年月は Domain が理由をつけて止める
         var last = first.AddMonths(1).AddDays(-1);
         DateOnly? firstTransaction = previous is not null ? null : await FirstTransactionAsync(db);
@@ -49,13 +50,15 @@ public sealed class MonthlyClosingUseCases(IDbContextFactory<SalesCoreDbContext>
     }
 
     /// <summary>締めた月の一覧(新しい順)。期末は請求先の期末の合計、買掛金の期末は仕入先の期末の合計。</summary>
-    // ponytail: 全部の月の残高を読んで足す(月に請求先の数の行)。年が重なって重くなったら、合計を DB で出す
+    // 合計まで1つの SQL で出す。ロックを取らずに読むので、月と残高を別の SQL で読むと、間に締められた新しい月の行が混ざって
+    // 締めてある月まで 0円になった(PR #51 の AIレビュー)。(decimal)(object) は、円の列をそのまま足すための書き方(Money のままでは SQL にできない)
     public async Task<IReadOnlyList<MonthlyClosingSummary>> ListAsync()
     {
         Permissions.Require(user, Operation.ViewReceivableBalance);
         await using var db = await sessions.CreateDbContextAsync();
-        var closings = await db.MonthlyClosings.AsNoTracking().Include(m => m.Balances).Include(m => m.Payables).OrderByDescending(m => m.Month).ToListAsync();
-        return closings.Select(m => new MonthlyClosingSummary(m.Month.Year, m.Month.Month, m.Balances.Sum(b => b.Closing.Yen), m.Payables.Sum(p => p.Closing.Yen))).ToList();
+        return await db.MonthlyClosings.OrderByDescending(m => m.Month)
+            .Select(m => new MonthlyClosingSummary(m.Month.Year, m.Month.Month, m.Balances.Sum(b => (decimal)(object)b.Closing), m.Payables.Sum(p => (decimal)(object)p.Closing)))
+            .ToListAsync();
     }
 
     /// <summary>締めた月の請求先ごとの残高と仕入先ごとの買掛金の残高。締めていない月は出さない(2026-11-27・2026-12-18 本人の決定)。</summary>
@@ -126,8 +129,10 @@ public sealed class MonthlyClosingUseCases(IDbContextFactory<SalesCoreDbContext>
 
     private static DateOnly? Min(DateOnly? a, DateOnly? b) => a is null ? b : b is null ? a : a < b ? a : b;
 
+    // 売掛金と買掛金を1つの SQL で読むと、請求先の数×仕入先の数の行になるので分ける。
+    // 分けて読んでよいのは、1つの月に絞る時か、締めのロックの中だけ(締めた月は変わらない)。月を並べて読むと、間に締められた月の行が混ざる
     private static IQueryable<MonthlyClosing> WithBalances(IQueryable<MonthlyClosing> closings) =>
-        closings.Include(m => m.Balances).ThenInclude(b => b.BillingCustomer).Include(m => m.Payables).ThenInclude(p => p.Supplier);
+        closings.Include(m => m.Balances).ThenInclude(b => b.BillingCustomer).Include(m => m.Payables).ThenInclude(p => p.Supplier).AsSplitQuery();
 
     private static MonthlyClosingView View(MonthlyClosing closing) =>
         new(closing.Month.Year, closing.Month.Month, closing.Balances

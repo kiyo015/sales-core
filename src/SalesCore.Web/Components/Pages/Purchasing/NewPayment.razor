@@ -2,10 +2,11 @@
 @rendermode PageRenderMode.Interactive
 @inherits OperationPage
 @inject PaymentUseCases Payments
+@inject ICurrentUser CurrentUser
 @inject NavigationManager Navigation
 @inject TimeProvider Clock
 
-@* 支払の登録(2026-12-17)。登録できるのは経理と管理者(業務ルール集「役割」)。URL を直接開いた時は、選択肢を読む問い合わせが同じ表で拒む。
+@* 支払の登録(2026-12-17)。登録できるのは経理と管理者(業務ルール集「役割」)。URL を直接開いた時は、開く時の検査と、選択肢を読む問い合わせが同じ表で拒む(2026-12-23 本人の決定で、ほかの登録の画面と同じ2段に)。
    仕入先を選ぶと、照合済で未払の請求書を充てる順(負の請求書が先、次に締め日の古い順)に出す。充てる先は選ばせない(2026-12-17 本人の決定。入金と同じ)。
    照合済でない請求書は出さず、充てもしない。支払日の初期値は日本時間の今日で、今日より先にはできない(Domain が止める)。
    支払期限は出すだけで、過ぎても止めない(2026-12-17 本人の決定)。支払日・支払額を空のまま送ると、ユースケースが「入れる」よう求める *@
@@ -71,6 +72,7 @@
 
     protected override Task OnInitializedAsync() => RunAsync(async () =>
     {
+        Permissions.Require(CurrentUser, Operation.Pay);
         suppliers = await Payments.ListSuppliersAsync();
         form.PaidOn = Clock.Today(); // 日本時間の今日
     });

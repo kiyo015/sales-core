@@ -264,12 +264,12 @@ public sealed class Stage4PermissionE2ETests(WebAppFixture app, ITestOutputHelpe
                 ("/masters/suppliers", $"tbody tr:has-text('{supplier}')", null),
                 ("/masters/supplier-prices", priceRow, null),
                 ("/inventory/stocks", $"tbody tr:has-text('{data.Warehouse}')", null),
-                ($"/inventory/stocks/{data.Warehouse}/{data.Bolt}", "tbody tr", null),
+                ($"/inventory/stocks/{Uri.EscapeDataString(data.Warehouse)}/{Uri.EscapeDataString(data.Bolt)}", "tbody tr", null),
                 ("/inventory/stocktakes", $"tbody tr:has-text('{toCount.WarehouseCode}')", null),
                 ("/purchase-orders", $"tbody tr:has-text('{supplier}')", null),
                 ("/supplier-invoices", $"tbody tr:has-text('{toDrop.SupplierCode}')", null),
                 ("/payments", $"table.payments tr:has-text('{paid.SupplierCode}')", null),
-                ($"/payable-balances/{supplier}", "table.history", null),
+                ($"/payable-balances/{Uri.EscapeDataString(supplier)}", "table.history", null),
                 .. operations.Where(o => o.Ready == "dd.status").Select(o => (o.Url, "dd.status", (string?)null)),
             ];
             return (operations, views);

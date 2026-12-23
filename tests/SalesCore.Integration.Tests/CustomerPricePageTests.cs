@@ -25,7 +25,7 @@ public class CustomerPricePageTests(DatabaseFixture fixture) : DatabaseTest(fixt
         Type(page, "#price-product", "P001");
         Type(page, "#unit-price", "80");
         Type(page, "#valid-from", "2030-10-01");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("単価を登録しました", page.Find("[role=status]").TextContent), Wait);
         Assert.Contains("2030-04-01 からの単価の末日を 2030-09-30 にしました", page.Find("[role=status]").TextContent);
@@ -47,7 +47,7 @@ public class CustomerPricePageTests(DatabaseFixture fixture) : DatabaseTest(fixt
         Type(page, "#unit-price", "80");
         Type(page, "#valid-from", "2030-10-01");
         Type(page, "#valid-to", "2030-10-31");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("2030-11-01 から前の単価 90 を続けます", page.Find("[role=status]").TextContent), Wait);
         Assert.Equal(3, page.FindAll("tbody tr").Count);
@@ -67,7 +67,7 @@ public class CustomerPricePageTests(DatabaseFixture fixture) : DatabaseTest(fixt
         Type(page, "#price-product", "P001");
         Type(page, "#unit-price", "80");
         Type(page, "#valid-from", "2030-10-01");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("単価を登録しました", page.Find("[role=status]").TextContent), Wait);
         Assert.Equal(
@@ -98,7 +98,7 @@ public class CustomerPricePageTests(DatabaseFixture fixture) : DatabaseTest(fixt
         Type(page, "#price-product", "P001");
         Type(page, "#unit-price", "80");
         Type(page, "#valid-from", "2030-04-01");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("期間が重なる", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal("409", page.Find("[role=alert]").GetAttribute("data-status"));
@@ -113,7 +113,7 @@ public class CustomerPricePageTests(DatabaseFixture fixture) : DatabaseTest(fixt
 
         Type(page, "#price-customer", "C001");
         Type(page, "#price-product", "P001");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("単価を入力してください", page.Markup), Wait);
         Assert.Empty(await Masters(Roles.Admin).ListCustomerPricesAsync());
@@ -127,9 +127,9 @@ public class CustomerPricePageTests(DatabaseFixture fixture) : DatabaseTest(fixt
         var page = Open(Roles.Admin);
         page.WaitForAssertion(() => Assert.Single(page.FindAll("button.invalidate")), Wait);
 
-        page.Find("button.invalidate").Click();
+        Press(page, "button.invalidate");
         Assert.True((await Masters(Roles.Admin).ListCustomerPricesAsync()).Single().IsActive); // 1回目は確かめるだけ
-        page.Find("button.confirm-invalidate").Click();
+        Press(page, "button.confirm-invalidate");
 
         page.WaitForAssertion(() => Assert.Equal("無効", page.FindAll("tbody tr td")[5].TextContent), Wait);
         Assert.Empty(page.FindAll("button.invalidate, button.confirm-invalidate"));

@@ -30,10 +30,10 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         Type(page, "#ordered-on", "2026-11-02");
         SelectProduct(page, 0, "P001");
         Type(page, "#quantity-0", "3");
-        page.Find("button.add-line").Click();
+        Press(page, "button.add-line");
         SelectProduct(page, 1, "P002");
         Type(page, "#quantity-1", "2");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Matches(@"/orders/\d+$", Navigation.Uri), Wait);
         var order = await Orders(Roles.Sales).GetAsync(long.Parse(Navigation.Uri.Split('/')[^1]));
@@ -54,7 +54,7 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         page.WaitForAssertion(() => Assert.Equal("33.33", page.Find("#unit-price-0").GetAttribute("value")), Wait);
         Type(page, "#quantity-0", "1");
         Type(page, "#unit-price-0", "30");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Matches(@"/orders/\d+$", Navigation.Uri), Wait);
         var order = await Orders(Roles.Sales).GetAsync(long.Parse(Navigation.Uri.Split('/')[^1]));
@@ -74,7 +74,7 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         SelectProduct(page, 0, "P001");
         page.WaitForAssertion(() => Assert.Equal("90.00", page.Find("#unit-price-0").GetAttribute("value")), Wait);
         Type(page, "#quantity-0", "1");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Matches(@"/orders/\d+$", Navigation.Uri), Wait);
         var order = await Orders(Roles.Sales).GetAsync(long.Parse(Navigation.Uri.Split('/')[^1]));
@@ -115,14 +115,15 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
 
         var gate = sessions.Close();
         Type(page, "#customer", "C001"); // 単価の問い合わせ(90円)は、門を開けるまで止まる
-        page.Find("form").Submit(); // 押した時に見えているのは 105円
+        var submitting = SubmitFormAsync(page); // 押した時に見えているのは 105円
         gate.SetResult();
+        await submitting;
 
         page.WaitForAssertion(() => Assert.Contains("単価を入れ直しました", page.Find(".repriced").TextContent), Wait);
         Assert.Equal("90.00", page.Find("#unit-price-0").GetAttribute("value"));
         Assert.DoesNotMatch(@"/orders/\d+$", Navigation.Uri);
 
-        page.Find("form").Submit();
+        SubmitForm(page);
         page.WaitForAssertion(() => Assert.Matches(@"/orders/\d+$", Navigation.Uri), Wait);
         var order = await Orders(Roles.Sales).GetAsync(long.Parse(Navigation.Uri.Split('/')[^1]));
         Assert.Equal(90m, order.Lines.Single().UnitPrice);
@@ -138,19 +139,20 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         Type(page, "#ordered-on", "2030-04-01");
         SelectProduct(page, 0, "P002");
         Type(page, "#quantity-0", "1");
-        page.Find("button.add-line").Click();
+        Press(page, "button.add-line");
         SelectProduct(page, 1, "P001");
         Type(page, "#quantity-1", "1");
 
         var gate = sessions.Close();
         Type(page, "#customer", "C001"); // 1行目(P002)の問い合わせは門で止まり、2行目(P001)はその後に始まる
-        page.Find("form").Submit();
+        var submitting = SubmitFormAsync(page);
         gate.SetResult();
+        await submitting;
 
         page.WaitForAssertion(() => Assert.Contains("単価を入れ直しました", page.Find(".repriced").TextContent), Wait);
         Assert.Equal(("33.33", "90.00"), (page.Find("#unit-price-0").GetAttribute("value"), page.Find("#unit-price-1").GetAttribute("value")));
 
-        page.Find("form").Submit();
+        SubmitForm(page);
         page.WaitForAssertion(() => Assert.Matches(@"/orders/\d+$", Navigation.Uri), Wait);
         var order = await Orders(Roles.Sales).GetAsync(long.Parse(Navigation.Uri.Split('/')[^1]));
         Assert.Equal([33.33m, 90m], order.Lines.Select(l => l.UnitPrice));
@@ -171,7 +173,7 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         Type(page, "#customer", "C001"); // 単価の問い合わせ(90円)は、門を開けるまで止まる
         Type(page, "#unit-price-0", "30");
         gate.SetResult();
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Matches(@"/orders/\d+$", Navigation.Uri), Wait);
         var order = await Orders(Roles.Sales).GetAsync(long.Parse(Navigation.Uri.Split('/')[^1]));
@@ -211,7 +213,7 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         SelectProduct(page, 0, "P001");
         Type(page, "#quantity-0", "1");
         Type(page, "#unit-price-0", "");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("単価を入力してください", page.Markup), Wait);
         Assert.EndsWith("/", Navigation.Uri);
@@ -229,7 +231,7 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         SelectProduct(page, 0, "P001");
         Type(page, "#quantity-0", "1");
         Type(page, "#unit-price-0", "");
-        page.Find("form").Submit();
+        SubmitForm(page);
         page.WaitForAssertion(() => Assert.Contains("単価を入力してください", page.Markup), Wait);
 
         Type(page, "#unit-price-0", "30");
@@ -261,7 +263,7 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
 
         SelectProduct(page, 0, "P001");
         Type(page, "#quantity-0", "1");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("得意先を選ぶ", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal("400", page.Find("[role=alert]").GetAttribute("data-status"));
@@ -331,7 +333,7 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         var page = OpenDetail(order.Id, Roles.Sales);
         page.WaitForAssertion(() => Assert.Contains("受付", page.Find(".status").TextContent), Wait);
 
-        page.Find("button.approve").Click();
+        Press(page, "button.approve");
 
         page.WaitForAssertion(() => Assert.Contains("承認済", page.Find(".status").TextContent), Wait);
         Assert.Contains("承認しました", page.Find("[role=status]").TextContent);
@@ -371,7 +373,7 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         var page = OpenDetail(order.Id, Roles.Sales);
         page.WaitForAssertion(() => Assert.Single(page.FindAll("button.cancel")), Wait);
 
-        page.Find("button.cancel").Click();
+        Press(page, "button.cancel");
 
         page.WaitForAssertion(() => Assert.Contains("取消", page.Find(".status").TextContent), Wait);
         Assert.Empty(page.FindAll("button.approve"));
@@ -387,7 +389,7 @@ public class SalesOrderPageTests(DatabaseFixture fixture) : DatabaseTest(fixture
         page.WaitForAssertion(() => Assert.Single(page.FindAll("button.approve")), Wait);
         await Orders(Roles.Sales).CancelAsync(order.Id);
 
-        page.Find("button.approve").Click();
+        Press(page, "button.approve");
 
         page.WaitForAssertion(() => Assert.Equal("409", page.Find("[role=alert]").GetAttribute("data-status")), Wait);
         Assert.Contains("取消", page.Find(".status").TextContent); // 読み直した状態を出す

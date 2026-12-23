@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Playwright;
 using SalesCore.Domain;
 using Xunit.Abstractions;
-using Xunit.Sdk;
 using static Microsoft.Playwright.Assertions;
 using static SalesCore.E2E.Tests.E2EScreens;
 
@@ -388,20 +387,4 @@ public sealed class SalesToClosingE2ETests(WebAppFixture app, ITestOutputHelper 
         await Expect(page.Locator("table.balances tbody td")).ToHaveTextAsync([_data.HeadOffice, "E2E 本社", .. amounts]); // 支店の売上も本社の1行に入る
         await Expect(page.Locator("table.balances tfoot td")).ToHaveTextAsync(amounts);
     }
-}
-
-/// <summary>クラスの中でテストを流す順(小さい番号が先)。付けていないテストは最後。</summary>
-[AttributeUsage(AttributeTargets.Method)]
-public sealed class OrderAttribute(int number) : Attribute
-{
-    public int Number { get; } = number;
-}
-
-/// <summary>
-/// クラスの中のテストを <see cref="OrderAttribute"/> の番号の順に流す。月次締めは DB に1つなので、締める月の早いテストを先にする(<see cref="SalesToClosingE2ETests"/>)。
-/// </summary>
-public sealed class NumberedOrderer : ITestCaseOrderer
-{
-    public IEnumerable<TTestCase> OrderTestCases<TTestCase>(IEnumerable<TTestCase> testCases) where TTestCase : ITestCase =>
-        testCases.OrderBy(t => t.TestMethod.Method.GetCustomAttributes(typeof(OrderAttribute)).SingleOrDefault()?.GetNamedArgument<int>(nameof(OrderAttribute.Number)) ?? int.MaxValue);
 }

@@ -28,14 +28,16 @@ public class InventoryPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
     public async Task 購買が画面で棚卸を始め_帳簿に無い商品を足して数えて確定すると_在庫の一覧に出る()
     {
         await new TestScenario(Db).SeedMastersAsync(withStock: false);
+        // 別の倉庫の棚卸。一覧は倉庫の後に読むので、この行が出たら読み終えている(空の一覧では終わりが分からず、途中で送ると同じ接続で落ちる)
+        Db.Add(Stocktake.Start(new Warehouse("W02", "別の倉庫"), new DateOnly(2030, 3, 31), [], inProgress: null));
+        await Db.SaveChangesAsync();
         var list = Open<StocktakeList>(Roles.Purchasing);
-        list.WaitForAssertion(() => Assert.NotEmpty(list.FindAll("#warehouse option[value=W01]")), Wait);
+        list.WaitForAssertion(() => Assert.Single(list.FindAll("tbody tr")), Wait);
 
         Type(list, "#warehouse", "W01");
         SubmitForm(list, "form");
 
-        list.WaitForAssertion(() => Assert.Single(Db.Stocktakes.AsNoTracking()), Wait);
-        var id = (await Db.Stocktakes.AsNoTracking().SingleAsync()).Id;
+        var id = (await Db.Stocktakes.AsNoTracking().SingleAsync(s => s.Warehouse.Code == "W01")).Id;
         list.WaitForAssertion(() => Assert.EndsWith($"/inventory/stocktakes/{id}", Navigation.Uri), Wait);
 
         var detail = Detail(id);
