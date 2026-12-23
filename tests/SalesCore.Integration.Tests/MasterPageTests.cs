@@ -20,7 +20,7 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
         var page = Open<Customers>(Roles.Admin);
 
         Fill(page, "C010", "名古屋営業所");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("得意先 C010 を登録しました。", page.Find("[role=status]").TextContent), Wait);
         Assert.Contains("名古屋営業所", page.Find("table").TextContent);
@@ -37,7 +37,7 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
         Fill(page, "C010", "名古屋営業所");
         PageInput.Type(page, "#collection-months", "2");
         PageInput.Type(page, "#collection-day", "10");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("得意先 C010 を登録しました。", page.Find("[role=status]").TextContent), Wait);
         Assert.Equal(["翌月末", "翌月末", "翌月末", "翌々月10日"], page.FindAll("td.collection-terms").Select(td => td.TextContent.Trim()));
@@ -50,7 +50,7 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
         var page = Open<Customers>(Roles.Admin);
 
         Fill(page, "C001", "重複");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("得意先コード C001 は既に登録されている", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal("409", page.Find("[role=alert]").GetAttribute("data-status"));
@@ -64,7 +64,7 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
         var page = Open<Customers>(Roles.Admin);
 
         Fill(page, "", "名古屋営業所");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("得意先コードは空にできない", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal("400", page.Find("[role=alert]").GetAttribute("data-status"));
@@ -120,7 +120,7 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
         Type(page, 2, "袋");
         PageInput.Type(page, "fieldset select", "RED");
         Type(page, 3, "12.5");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("商品 P010 を登録しました。", page.Find("[role=status]").TextContent), Wait);
         Assert.Contains("ナット", page.Find("table").TextContent);
@@ -136,7 +136,7 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
 
         Type(page, 0, "P010");
         Type(page, 3, "十円");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("標準単価は数で入力してください。", page.Find(".validation-message").TextContent), Wait);
         Assert.Empty(page.FindAll("[role=status]"));
@@ -155,7 +155,7 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
         Type(page, 1, "ナット");
         Type(page, 2, "袋");
         PageInput.Type(page, "fieldset select", "RED");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("標準単価を入力してください。", page.Find(".validation-message").TextContent), Wait);
         Assert.Equal(2, (await Masters(Roles.Admin).ListProductsAsync()).Count);
@@ -168,7 +168,7 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
         var page = Open<Warehouses>(Roles.Admin);
 
         Fill(page, "W02", "大阪倉庫");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("倉庫 W02 を登録しました。", page.Find("[role=status]").TextContent), Wait);
         Assert.Contains("大阪倉庫", page.Find("table").TextContent);
@@ -193,14 +193,5 @@ public class MasterPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), I
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("tbody tr")), Wait);
         Type(page, 0, code);
         Type(page, 1, name);
-    }
-
-    // 入力のたびに描き直されるので、要素は毎回探し直す(前の要素の操作の口は、描き直すと無くなる)。
-    // 探してから入れるまでを画面の描き直しと同じ流れで行う(間に描き直しが入ると、古い操作の口に送って落ちた。2026-11-19 の CI。bUnit の案内どおり)。
-    // 入れた値が画面に入ったのを見てから次へ進む(待たずに次を入れると、入れた値が落ちることがあった。2026-10-30 の CI)
-    private static void Type<TPage>(IRenderedComponent<TPage> page, int index, string value) where TPage : Microsoft.AspNetCore.Components.IComponent
-    {
-        page.InvokeAsync(() => page.FindAll("fieldset input")[index].Change(value)).GetAwaiter().GetResult();
-        page.WaitForAssertion(() => Assert.Equal(value, page.FindAll("fieldset input")[index].GetAttribute("value") ?? ""), Wait);
     }
 }

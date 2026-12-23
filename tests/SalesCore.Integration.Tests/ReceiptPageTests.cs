@@ -40,7 +40,7 @@ public class ReceiptPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
             [$"{october.Number} 2030-10-31 1,155", $"{november.Number} 2030-11-30 2,310"],
             page.FindAll("table.outstanding-invoices tbody tr").Select(Text)), Wait);
         Type(page, "#amount", "1500");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Matches(@"/receipts/\d+$", Navigation.Uri), Wait);
         var receipt = await Receipts(Roles.Accounting).GetAsync(long.Parse(Navigation.Uri.Split('/')[^1]));
@@ -98,7 +98,7 @@ public class ReceiptPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
         Type(page, "#amount", "abc");
         var before = await Db.Receipts.CountAsync();
 
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("入金額は数で入力してください。", page.Find(".validation-errors").TextContent), Wait);
         Assert.Equal(before, await Db.Receipts.CountAsync());
@@ -132,7 +132,7 @@ public class ReceiptPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("table.outstanding-invoices tbody tr")), Wait);
         var before = await Db.Receipts.CountAsync();
 
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("入金額を入れる。", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal(before, await Db.Receipts.CountAsync());
@@ -149,6 +149,17 @@ public class ReceiptPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
         Assert.Empty(page.FindAll("#amount"));
     }
 
+    // 画面の検査だけで拒むこと(2026-12-23 本人の決定)。ユースケースは管理者で通るようにして、入口の検査に頼れなくする
+    [Fact]
+    public async Task 登録の画面は_入口の検査に頼らずに営業を拒む()
+    {
+        await AddInvoicesAsync();
+        var page = Screen([Roles.Sales], Receipts(Roles.Admin)).Render<NewReceipt>();
+
+        page.WaitForAssertion(() => Assert.Contains("RegisterReceipt", page.Find("[role=alert]").TextContent), Wait);
+        Assert.Empty(page.FindAll("#amount"));
+    }
+
     // 取消は戻せないので、確かめてから取り消す(得意先別単価の無効化と同じ)。取り消すと打ち消しの入金の画面に移る
     [Fact]
     public async Task 経理は確かめてから取り消し_打ち消しの入金の画面に移る()
@@ -160,10 +171,10 @@ public class ReceiptPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
         Assert.Equal([$"{october.Number} 2030-10-31 1,155", $"{november.Number} 2030-11-30 345"], page.FindAll("table.allocations tbody tr").Select(Text));
         Assert.Equal("0", page.Find("dd.unallocated").TextContent);
 
-        page.Find("button.cancel").Click();
+        Press(page, "button.cancel");
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("button.confirm-cancel")), Wait);
         Assert.False((await Receipts(Roles.Accounting).GetAsync(receipt.Id)).IsCancelled); // 確かめる前は取り消さない
-        page.Find("button.confirm-cancel").Click();
+        Press(page, "button.confirm-cancel");
 
         page.WaitForAssertion(() => Assert.Matches(@"/receipts/\d+$", Navigation.Uri), Wait);
         var reversal = await Receipts(Roles.Accounting).GetAsync(long.Parse(Navigation.Uri.Split('/')[^1]));
@@ -179,9 +190,9 @@ public class ReceiptPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
         var page = OpenDetail(receipt.Id, Roles.Accounting);
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("button.cancel")), Wait);
 
-        page.Find("button.cancel").Click();
+        Press(page, "button.cancel");
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("button.keep")), Wait);
-        page.Find("button.keep").Click();
+        Press(page, "button.keep");
 
         page.WaitForAssertion(() => Assert.Empty(page.FindAll("button.confirm-cancel")), Wait);
         Assert.False((await Receipts(Roles.Accounting).GetAsync(receipt.Id)).IsCancelled);

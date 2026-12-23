@@ -35,10 +35,10 @@ public class QuotationPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         SelectProduct(page, 0, "P001");
         page.WaitForAssertion(() => Assert.Equal("90.00", page.Find("#unit-price-0").GetAttribute("value")), Wait);
         Type(page, "#quantity-0", "3");
-        page.Find("button.add-line").Click();
+        Press(page, "button.add-line");
         SelectProduct(page, 1, "P002");
         Type(page, "#quantity-1", "2");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Matches(@"/quotations/\d+$", Navigation.Uri), Wait);
         var quotation = await Quotations(Roles.Sales).GetAsync(long.Parse(Navigation.Uri.Split('/')[^1]));
@@ -74,7 +74,7 @@ public class QuotationPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         Type(page, "#quantity-0", "1");
         var before = (await Quotations(Roles.Sales).ListAsync()).Count;
 
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("有効期限を入れる。", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal(before, (await Quotations(Roles.Sales).ListAsync()).Count); // 手元のテスト用 DB に別の行が残っていても比べられる形
@@ -92,15 +92,15 @@ public class QuotationPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         var line = quotation.Lines[0].Id;
         Type(page, $"#quantity-{line}", "4");
         Type(page, $"#unit-price-{line}", "100");
-        page.Find($"button.change-line-{line}").Click();
+        Press(page, $"button.change-line-{line}");
         page.WaitForAssertion(() => Assert.Equal("400 円", page.Find(".amount").TextContent), Wait);
 
-        page.Find("button.submit").Click();
+        Press(page, "button.submit");
         page.WaitForAssertion(() => Assert.Equal("提出済", page.Find(".status").TextContent), Wait);
         Assert.Empty(page.FindAll($"#quantity-{line}")); // 提出済は直せない(新しい見積を作る)
         Assert.Empty(page.FindAll("button.submit"));
 
-        page.Find("button.order").Click();
+        Press(page, "button.order");
 
         page.WaitForAssertion(() => Assert.Matches(@"/orders/\d+$", Navigation.Uri), Wait);
         var order = await Orders(Roles.Sales).GetAsync(long.Parse(Navigation.Uri.Split('/')[^1]));
@@ -119,7 +119,7 @@ public class QuotationPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll($"#unit-price-{line}")), Wait);
 
         Type(page, $"#unit-price-{line}", "");
-        page.Find($"button.change-line-{line}").Click();
+        Press(page, $"button.change-line-{line}");
 
         page.WaitForAssertion(() => Assert.Contains("単価を入れる。", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal(105m, (await Quotations(Roles.Sales).GetAsync(quotation.Id)).Lines.Single().UnitPrice);
@@ -138,7 +138,7 @@ public class QuotationPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
 
         Type(page, $"#quantity-{first}", "7");
         Type(page, $"#quantity-{second}", "5");
-        page.Find($"button.change-line-{second}").Click();
+        Press(page, $"button.change-line-{second}");
 
         page.WaitForAssertion(() => Assert.Contains("明細を直しました", page.Find("[role=status]").TextContent), Wait);
         Assert.Equal("7", page.Find($"#quantity-{first}").GetAttribute("value"));
@@ -158,7 +158,7 @@ public class QuotationPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
 
         await Quotations(Roles.Admin).ChangeLineAsync(quotation.Id, first, new ChangeQuotationLine(9m, 105m)); // ほかの人が1行目を直す
         Type(page, $"#quantity-{second}", "5");
-        page.Find($"button.change-line-{second}").Click();
+        Press(page, $"button.change-line-{second}");
 
         page.WaitForAssertion(() => Assert.Contains("明細を直しました", page.Find("[role=status]").TextContent), Wait);
         Assert.Equal(9m, decimal.Parse(page.Find($"#quantity-{first}").GetAttribute("value")!));
@@ -176,7 +176,7 @@ public class QuotationPageTests(DatabaseFixture fixture) : DatabaseTest(fixture)
 
         page.WaitForAssertion(() => Assert.Equal("提出済（期限切れ）", page.Find(".status").TextContent), Wait);
         Assert.Empty(page.FindAll("button.order"));
-        page.Find("button.lost").Click();
+        Press(page, "button.lost");
         page.WaitForAssertion(() => Assert.Equal("失注", page.Find(".status").TextContent), Wait);
         Assert.Empty(page.FindAll("button"));
     }

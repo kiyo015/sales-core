@@ -110,6 +110,18 @@ public sealed class MonthlyClosingApiTests : ApiTest
         Assert.Equal(code, (await Get<PayableHistoryView>(api, $"/payable-balances/{Uri.EscapeDataString(code)}")).SupplierCode);
     }
 
+    // 受け入れた限界を固定する: 「%2F」の3文字を含むコードは「/」と見分けられず、「/」のコードの方が開く(2026-12-22 本人の決定)
+    [Fact]
+    public async Task パーセント2Fの3文字を含むコードを開くと_スラッシュのコードが開く()
+    {
+        Db.AddRange(new Customer("A/1", "スラッシュ", 31), new Customer("A%2F1", "3文字", 31), new Supplier("A/1", "スラッシュ", 31), new Supplier("A%2F1", "3文字", 31));
+        await Db.SaveChangesAsync();
+        var api = Accounting();
+
+        Assert.Equal("A/1", (await Get<ReceivableHistoryView>(api, $"/receivable-balances/{Uri.EscapeDataString("A%2F1")}")).BillingCustomerCode);
+        Assert.Equal("A/1", (await Get<PayableHistoryView>(api, $"/payable-balances/{Uri.EscapeDataString("A%2F1")}")).SupplierCode);
+    }
+
     // 締めていない月は出さない(2026-11-27 本人の決定)。請求先でない得意先(支店)と、無い請求先も 404
     [Fact]
     public async Task 締めていない月と_請求先でない得意先は404()

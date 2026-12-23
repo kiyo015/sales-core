@@ -124,6 +124,22 @@ public class PaymentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture), 
         Assert.Equal("有効", detail.Find(".status").TextContent.Trim());
     }
 
+    // 画面の検査だけで拒むこと(2026-12-23 本人の決定)。ユースケースは管理者で通るようにして、入口の検査に頼れなくする
+    [Theory]
+    [InlineData(Roles.Sales)]
+    [InlineData(Roles.Purchasing)]
+    public async Task 登録の画面は_入口の検査に頼らずに営業と購買を拒む(string role)
+    {
+        await SeedAsync();
+        _screen.Services.AddSingleton<ICurrentUser>(TestUser.With(role));
+        _screen.Services.AddSingleton<TimeProvider>(_clock);
+        _screen.Services.AddSingleton(Uses(Roles.Admin));
+        var form = _screen.Render<NewPayment>();
+
+        form.WaitForAssertion(() => Assert.Contains("Pay", form.Find("[role=alert]").TextContent), Wait);
+        Assert.Empty(form.FindAll("#amount"));
+    }
+
     public void Dispose() => _screen.Dispose();
 
     // 仕入先 S001(月末締め翌月末払い)と S002。6/28 にボルト10・お茶1、6/29 にお茶1 を仕入れ、6/30 締め 952円は照合済。

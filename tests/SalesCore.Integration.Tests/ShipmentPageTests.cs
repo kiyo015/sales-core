@@ -36,7 +36,7 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         Type(page, "#warehouse", "W01");
         Type(page, $"#quantity-{first}", "4");
         Type(page, $"#quantity-{second}", "");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.EndsWith($"/orders/{order.Id}", Navigation.Uri), Wait);
         var shipment = Assert.Single(await Orders(Roles.Sales).ListShipmentsAsync(order.Id));
@@ -66,7 +66,7 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
 
         Type(page, "#warehouse", "W01");
         Type(page, $"#quantity-{first}", "11");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         // 数量は DB から小数3桁で読まれる。理由には 10.000 でなく 10 と出す(2026-11-04 のブラウザでの確認)
         page.WaitForAssertion(() => Assert.Contains("受注数量を超える出荷はできない(出荷 11、残り 10)", page.Find("[role=alert]").TextContent), Wait);
@@ -85,7 +85,7 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         Type(page, "#warehouse", "W01");
         Type(page, $"#quantity-{first}", "1500");
         Type(page, $"#quantity-{second}", "5");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains(
             "倉庫 W01 の在庫が足りない: P001 は指示 1500、使える数 1000(実在庫 1000、引当済み 0)。", page.Find("[role=alert]").TextContent), Wait);
@@ -100,7 +100,7 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         var page = OpenNew(order.Id, Roles.Sales);
         WaitForForm(page);
 
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("倉庫を選ぶ", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal("400", page.Find("[role=alert]").GetAttribute("data-status"));
@@ -169,7 +169,7 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         WaitForShipment(page, shipment.Id);
 
         Type(page, $"#shipped-on-{shipment.Id}", "2026-11-04");
-        page.Find($"#shipment-{shipment.Id} button.confirm-shipment").Click();
+        Press(page, $"#shipment-{shipment.Id} button.confirm-shipment");
 
         page.WaitForAssertion(() => Assert.Contains("一部出荷", page.Find(".status").TextContent), Wait);
         Assert.Contains($"出荷 {shipment.Number} を確定しました", page.Find("[role=status]").TextContent);
@@ -191,9 +191,9 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         var page = OpenDetail(order.Id, Roles.Sales);
         WaitForShipment(page, later.Id);
 
-        page.Find($"#shipment-{earlier.Id} button.confirm-shipment").Click();
+        Press(page, $"#shipment-{earlier.Id} button.confirm-shipment");
         page.WaitForAssertion(() => Assert.Contains("一部出荷", page.Find(".status").TextContent), Wait);
-        page.Find($"#shipment-{later.Id} button.confirm-shipment").Click();
+        Press(page, $"#shipment-{later.Id} button.confirm-shipment");
 
         page.WaitForAssertion(() => Assert.Contains("出荷済", page.Find(".status").TextContent), Wait);
         Assert.Empty(page.FindAll("a.new-shipment"));
@@ -210,7 +210,7 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         WaitForShipment(page, mine.Id);
         await Orders(Roles.Sales).ConfirmShipmentAsync(other.Id, new ConfirmShipment(Day));
 
-        page.Find($"#shipment-{mine.Id} button.confirm-shipment").Click();
+        Press(page, $"#shipment-{mine.Id} button.confirm-shipment");
 
         page.WaitForAssertion(() => Assert.Contains("受注数量を超える出荷はできない", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal("409", page.Find("[role=alert]").GetAttribute("data-status"));
@@ -227,7 +227,7 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         WaitForShipment(page, shipment.Id);
 
         Type(page, $"#shipped-on-{shipment.Id}", "2026-11-01");
-        page.Find($"#shipment-{shipment.Id} button.confirm-shipment").Click();
+        Press(page, $"#shipment-{shipment.Id} button.confirm-shipment");
 
         page.WaitForAssertion(() => Assert.Contains("受注日", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal("400", page.Find("[role=alert]").GetAttribute("data-status"));
@@ -244,14 +244,14 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         WaitForShipment(page, shipment.Id);
 
         Type(page, $"#shipped-on-{shipment.Id}", "2026-11-11");
-        page.Find($"#shipment-{shipment.Id} button.confirm-shipment").Click();
+        Press(page, $"#shipment-{shipment.Id} button.confirm-shipment");
 
         page.WaitForAssertion(() => Assert.Contains("出荷日 2026-11-11 は、今日(2026-11-10)より先にできない。", page.Find("[role=alert]").TextContent), Wait);
         Assert.Equal("400", page.Find("[role=alert]").GetAttribute("data-status"));
         Assert.Equal("Instructed", (await Orders(Roles.Sales).GetShipmentAsync(shipment.Id)).Status);
 
         Type(page, $"#shipped-on-{shipment.Id}", "2026-11-10");
-        page.Find($"#shipment-{shipment.Id} button.confirm-shipment").Click();
+        Press(page, $"#shipment-{shipment.Id} button.confirm-shipment");
         page.WaitForAssertion(() => Assert.Contains("一部出荷", page.Find(".status").TextContent), Wait);
     }
 
@@ -275,7 +275,7 @@ public class ShipmentPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         var page = OpenDetail(order.Id, Roles.Sales);
         WaitForShipment(page, shipment.Id);
 
-        page.Find($"#shipment-{shipment.Id} button.cancel-shipment").Click();
+        Press(page, $"#shipment-{shipment.Id} button.cancel-shipment");
 
         page.WaitForAssertion(() => Assert.Contains("取消", page.Find($"#shipment-{shipment.Id} .shipment-status").TextContent), Wait);
         Assert.Contains($"出荷 {shipment.Number} を取り消しました", page.Find("[role=status]").TextContent);

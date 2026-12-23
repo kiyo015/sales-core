@@ -189,7 +189,7 @@ app.MapGet("/payable-balances/{supplierCode}", (string supplierCode, MonthlyClos
 app.Run();
 
 // パスに入れたコード。サーバーは「/」(%2F)だけを戻さずに渡すので、画面(Blazor)と同じに戻す。
-// 「%2F」の3文字を含むコードとは見分けられず、そのコードは開けない(画面と同じ。2026-12-22 本人の決定)
+// 「%2F」の3文字を含むコードとは見分けられず、「A%2F1」を開くと「A/1」を探す(画面と同じ。2026-12-22 本人の決定)
 static string CodeInPath(string value) => value.Replace("%2F", "/", StringComparison.OrdinalIgnoreCase);
 
 // 401 には、求める認証の方式(Bearer のトークン)を付ける(HTTP の決まり)

@@ -73,7 +73,7 @@ public class RazorMoneyRuleTests
     // パスに & や " があっても、作る XML が壊れないようにする(PR #23 の AIレビュー5回目)
     private static string Attribute(string value) => SecurityElement.Escape(value);
 
-    private static string FindRepositoryRoot()
+    internal static string FindRepositoryRoot()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
         {

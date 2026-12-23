@@ -1,0 +1,247 @@
+using System.Data.Common;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
+using SalesCore.Application;
+using SalesCore.Domain;
+using SalesCore.Infrastructure.Persistence;
+
+namespace SalesCore.Integration.Tests;
+
+/// <summary>
+/// 月次締めと、締めの間に書けない表に書く操作を、別々の接続で本当に重ねる(Day77)。
+/// ほかの結合テストは1つの接続とトランザクションを分け合うので、待ち合い・デッドロック・締めが確定した後のトリガーは起こせない。
+/// ここではデータを確定する。共有の表に残さないように、使い捨てのスキーマ(<see cref="ConcurrencySchema"/>)を使う。
+/// 月次締めがロックする順は、書く側が表に書く順に合わせてある(2026-12-23 本人の決定)。書く順は EF が決めるので、
+/// 操作を足したり書く表を変えたりした時に逆順になれば、ここで落ちる(操作を足したら <see cref="Writers"/> にも足す)。
+/// 今日は日本時間の 2030-07-01 0:30。6月を締める。
+/// </summary>
+[Collection(DatabaseCollection.Name)]
+public sealed class MonthlyClosingConcurrencyTests(ConcurrencySchema schema) : IClassFixture<ConcurrencySchema>, IAsyncLifetime
+{
+    private const string Closer = "monthly-closing";
+    private const string Writer = "writer";
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
+    private static readonly DateOnly June30 = new(2030, 6, 30);
+    private readonly FixedClock _clock = new(new DateTimeOffset(2030, 7, 1, 0, 30, 0, TimeSpan.FromHours(9)));
+    private readonly TestUser _admin = TestUser.With(Roles.Admin);
+
+    /// <summary>月次締めがロックする表に書く操作の全部。</summary>
+    public static TheoryData<string> Writers => new("入金の登録", "入金の取消", "請求の締め", "出荷の確定", "検収", "仕入の取消", "仕入先の請求書の登録", "支払の登録", "支払の取消");
+
+    // 書く側が先に始めて、最初の表に書いたところで月次締めが始まる。月次締めは待ち、書く側は最後まで通る(どちらもデッドロックで止まらない)
+    [Theory]
+    [MemberData(nameof(Writers))]
+    public async Task 書いている途中で月次締めが始まっても_書く側は通り_月次締めは待つ(string operation)
+    {
+        var write = await PrepareAsync(operation);
+        Task<Exception?>? closing = null;
+        var waited = false;
+        var interrupted = new AfterFirstWrite(async () =>
+        {
+            closing = Record.ExceptionAsync(() => CloseAsync());
+            waited = await WaitForLockAsync(Closer, closing);
+        });
+
+        var error = await Record.ExceptionAsync(() => write(Sessions(Writer, interrupted)));
+        var closingError = await closing!.WaitAsync(Limit);
+
+        Assert.Null(error);
+        Assert.True(waited, "月次締めが、書く側の終わりを待たなかった");
+        // 書いた結果で月次締めの条件を満たさなくなった時(未請求の売上など)は、業務の理由で止まる。それ以外では止まらない
+        Assert.True(closingError is null or BusinessRuleException, closingError?.ToString());
+    }
+
+    // 月次締めが読み終えて保存する直前に、別の人が6月の日付で書く。書く側は月次締めの終わりを待ち、締めた月の日付になったので 409 で止まる。
+    // 締めの前に確かめた時は開いていた月なので、止めるのは DB のトリガー(請求の締めと仕入先の請求書の登録は、残っていると6月を締められないので、この場面が無い)
+    [Theory]
+    [InlineData("入金の登録")]
+    [InlineData("検収")]
+    [InlineData("支払の登録")]
+    public async Task 月次締めの間に締める月の日付で書くと_終わるのを待ってから409になる(string operation)
+    {
+        var write = await PrepareAsync(operation);
+        Task<Exception?>? writing = null;
+        var waited = false;
+
+        await CloseAsync(new BeforeSave(async () =>
+        {
+            writing = Record.ExceptionAsync(() => write(Sessions(Writer)));
+            waited = await WaitForLockAsync(Writer, writing);
+        }));
+        var error = await writing!.WaitAsync(Limit);
+
+        Assert.True(waited, "書く側が、月次締めの終わりを待たなかった");
+        Assert.Equal(new OperationError(409, "月次締めした月の日付になった。読み直してからやり直す。"), OperationError.From(error!));
+    }
+
+    // 締める月の後の日付なら、待たされるだけで通る(取り消した日＝7/1 の日付になる)
+    [Theory]
+    [InlineData("入金の取消")]
+    [InlineData("仕入の取消")]
+    [InlineData("支払の取消")]
+    public async Task 月次締めの間に翌月の日付で書くと_終わるのを待ってから通る(string operation)
+    {
+        var write = await PrepareAsync(operation);
+        Task<Exception?>? writing = null;
+        var waited = false;
+
+        await CloseAsync(new BeforeSave(async () =>
+        {
+            writing = Record.ExceptionAsync(() => write(Sessions(Writer)));
+            waited = await WaitForLockAsync(Writer, writing);
+        }));
+
+        Assert.Null(await writing!.WaitAsync(Limit));
+        Assert.True(waited, "書く側が、月次締めの終わりを待たなかった");
+    }
+
+    // 照合し直しだけは、仕入 → 仕入先の請求書の順に書く(登録は逆)ので、月次締めのロックの順と逆になる(2026-12-23 本人の決定で受け入れた)。
+    // 本当にデッドロックになり、PostgreSQL が片方を止める。止まった方は 409 で「やり直す」と出て、やり直せば通る
+    [Fact]
+    public async Task 照合し直しの途中で月次締めが始まるとデッドロックになり_止まった方は409で_やり直せば通る()
+    {
+        var write = await PrepareAsync("照合し直し");
+        Task<Exception?>? closing = null;
+        var interrupted = new AfterFirstWrite(async () =>
+        {
+            closing = Record.ExceptionAsync(() => CloseAsync());
+            await WaitForLockAsync(Closer, closing);
+        });
+
+        var writeError = await Record.ExceptionAsync(() => write(Sessions(Writer, interrupted)));
+        var closingError = await closing!.WaitAsync(Limit);
+
+        var stopped = Assert.Single(new[] { writeError, closingError }, e => e is not null)!;
+        Assert.Equal(PostgresErrorCodes.DeadlockDetected, (stopped as PostgresException ?? stopped.InnerException as PostgresException)?.SqlState);
+        Assert.Equal(new OperationError(409, "ほかの操作と重なった。やり直す。"), OperationError.From(stopped));
+        // どちらが止まるかは PostgreSQL が決める。照合し直しが止まった時、月次締めは照合していない請求書で止まるはずなので、ここには来ない
+        Assert.NotNull(closingError);
+        await CloseAsync();
+    }
+
+    /// <summary>操作の前のデータを確定して、操作を返す。操作は渡したセッションで1回だけ行う。</summary>
+    private async Task<Func<IDbContextFactory<SalesCoreDbContext>, Task>> PrepareAsync(string operation)
+    {
+        await using var db = Context("seed");
+        var scenario = new TestScenario(db);
+        var m = await scenario.SeedMastersAsync();
+        var supplier = new Supplier("S001", "部品メーカー", 31);
+        db.Add(supplier);
+        await db.SaveChangesAsync();
+        // 6月に取引が無いと締められないので、どの操作でも入金を1件入れておく(請求書の無い請求先なので、前受になる)
+        await Receipts(Sessions("seed")).RegisterAsync(new RegisterReceipt("C003", new DateOnly(2030, 6, 1), 1m));
+        switch (operation)
+        {
+            case "入金の登録":
+                await scenario.AddInvoiceAsync(m, June30, 10m);
+                return s => Receipts(s).RegisterAsync(new RegisterReceipt("C001", June30, 100m));
+            case "入金の取消":
+                await scenario.AddInvoiceAsync(m, June30, 10m);
+                var receipt = await Receipts(Sessions("seed")).RegisterAsync(new RegisterReceipt("C001", June30, 100m));
+                return s => Receipts(s).CancelAsync(receipt.Id);
+            case "請求の締め":
+                await ShipAsync(confirm: true);
+                await Receipts(Sessions("seed")).RegisterAsync(new RegisterReceipt("C001", June30, 100m)); // 前受。締めた時に充たるので、入金にも書く
+                return s => new InvoiceUseCases(s, _clock, _admin).CloseAsync(new CloseInvoice("C001", June30));
+            case "出荷の確定":
+                var shipmentId = await ShipAsync(confirm: false);
+                return s => Orders(s).ConfirmShipmentAsync(shipmentId, new ConfirmShipment(June30));
+            case "検収":
+                var order = new PurchaseOrder(supplier, m.Warehouse, new DateOnly(2030, 6, 10), [new PurchaseOrderLine(m.StandardProduct, 10m, 80m)], June30);
+                var goods = order.Receive(June30, [new PurchaseLineQuantity(order.Lines[0], 10m)], June30);
+                db.AddRange(order, goods);
+                await db.SaveChangesAsync();
+                return s => Purchasing(s).InspectAsync(goods.Id, new InspectGoods(June30, goods.Lines.Select(l => new InspectGoodsLine(l.Id, l.Quantity)).ToList()));
+            case "仕入の取消":
+                await scenario.AddSupplierInvoiceAsync(supplier, m.Warehouse, m.StandardProduct, June30, 10m);
+                var purchase = await db.PurchaseRecords.SingleAsync();
+                return s => Purchasing(s).CancelPurchaseRecordAsync(purchase.Id);
+            case "仕入先の請求書の登録":
+                await scenario.AddPurchaseAsync(supplier, m.Warehouse, m.StandardProduct, new DateOnly(2030, 6, 20), 10m);
+                return s => SupplierInvoices(s).RegisterAsync(JuneInvoice);
+            case "照合し直し":
+                var unmatched = await SupplierInvoices(Sessions("seed")).RegisterAsync(JuneInvoice); // 仕入がまだ無いので不一致
+                await scenario.AddPurchaseAsync(supplier, m.Warehouse, m.StandardProduct, new DateOnly(2030, 6, 20), 10m);
+                return s => SupplierInvoices(s).RematchAsync(unmatched.Id);
+            case "支払の登録":
+                await scenario.AddSupplierInvoiceAsync(supplier, m.Warehouse, m.StandardProduct, June30, 10m);
+                return s => Payments(s).RegisterAsync(new RegisterPayment("S001", June30, 100m));
+            case "支払の取消":
+                await scenario.AddSupplierInvoiceAsync(supplier, m.Warehouse, m.StandardProduct, June30, 10m);
+                var payment = await Payments(Sessions("seed")).RegisterAsync(new RegisterPayment("S001", June30, 100m));
+                return s => Payments(s).CancelAsync(payment.Id);
+            default:
+                throw new ArgumentException(operation);
+        }
+
+        async Task<long> ShipAsync(bool confirm)
+        {
+            var orders = Orders(Sessions("seed"));
+            var created = await orders.CreateAsync(new CreateSalesOrder("C001", new DateOnly(2030, 6, 10), [new CreateSalesOrderLine("P001", 10m)]));
+            var approved = await orders.ApproveAsync(created.Id);
+            var shipment = await orders.InstructShipmentAsync(approved.Id, new InstructShipment("W01", [new ShipmentLineRequest(approved.Lines[0].Id, 10m)]));
+            if (confirm) await orders.ConfirmShipmentAsync(shipment.Id, new ConfirmShipment(new DateOnly(2030, 6, 20)));
+            return shipment.Id;
+        }
+    }
+
+    private static RegisterSupplierInvoice JuneInvoice => new("S001", "INV-0630", June30, [new SupplierInvoiceTaxLineInput(10m, 800m, 80m)]);
+
+    private Task CloseAsync(params IInterceptor[] interceptors) => new MonthlyClosingUseCases(Sessions(Closer, interceptors), _clock, _admin).CloseAsync(2030, 6);
+
+    private ReceiptUseCases Receipts(IDbContextFactory<SalesCoreDbContext> sessions) => new(sessions, _admin, _clock);
+
+    private PaymentUseCases Payments(IDbContextFactory<SalesCoreDbContext> sessions) => new(sessions, _admin, _clock);
+
+    private SupplierInvoiceUseCases SupplierInvoices(IDbContextFactory<SalesCoreDbContext> sessions) => new(sessions, _admin, _clock);
+
+    private PurchaseOrderUseCases Purchasing(IDbContextFactory<SalesCoreDbContext> sessions) => new(sessions, _admin, _clock);
+
+    private SalesOrderUseCases Orders(IDbContextFactory<SalesCoreDbContext> sessions) => new(sessions, _admin, _clock, ApprovalThreshold.Default);
+
+    // 1文ずつ送る(MaxBatchSize)。まとめて送ると、1つ目の表に書いた所で止められない
+    private SalesCoreDbContext Context(string name, params IInterceptor[] interceptors) =>
+        new(new DbContextOptionsBuilder<SalesCoreDbContext>()
+            .UseNpgsql(schema.ConnectionString(name), npgsql => npgsql.MaxBatchSize(1)).AddInterceptors(interceptors).Options, _admin);
+
+    private TestSessions Sessions(string name, params IInterceptor[] interceptors) => new(() => Context(name, interceptors));
+
+    /// <summary>その名前の接続がロックを待つまで待つ。待たずに終わったら false。</summary>
+    private async Task<bool> WaitForLockAsync(string name, Task task)
+    {
+        await using var connection = new NpgsqlConnection(schema.ConnectionString("watcher"));
+        await connection.OpenAsync();
+        await using var waiting = new NpgsqlCommand("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = @name AND wait_event_type = 'Lock')", connection);
+        waiting.Parameters.AddWithValue("name", name);
+        for (var until = DateTime.UtcNow + Limit; DateTime.UtcNow < until; await Task.Delay(20))
+        {
+            if (await waiting.ExecuteScalarAsync() is true) return true;
+            if (task.IsCompleted) return false;
+        }
+        throw new TimeoutException($"{name} がロックを待たず、終わりもしない");
+    }
+
+    public Task InitializeAsync() => schema.ClearAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    /// <summary>月次締めがロックする表のどれかに最初に書いた直後(トランザクションの途中)に、1回だけ割り込む。</summary>
+    private sealed class AfterFirstWrite(Func<Task> action) : DbCommandInterceptor
+    {
+        private static readonly Regex Write = new(@"(INSERT INTO|UPDATE) (sales_records|receipts|invoices|purchase_records|payments|supplier_invoices)\b");
+        private bool _done;
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (!_done && Write.IsMatch(command.CommandText))
+            {
+                _done = true;
+                await action();
+            }
+            return result;
+        }
+    }
+}

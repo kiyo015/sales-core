@@ -118,19 +118,26 @@ internal sealed class TestScenario(SalesCoreDbContext db, string numberPrefix = 
     public async Task<SupplierInvoice> AddSupplierInvoiceAsync(Supplier supplier, Warehouse warehouse, Product product, DateOnly closingDate, decimal quantity)
     {
         var today = closingDate.AddDays(1);
-        var purchasedOn = closingDate.AddDays(-10);
-        var order = new PurchaseOrder(supplier, warehouse, closingDate.AddDays(-20), [new PurchaseOrderLine(product, quantity, 80m)], today);
-        var receipt = order.Receive(purchasedOn, [new PurchaseLineQuantity(order.Lines[0], quantity)], today);
-        var record = receipt.Inspect(purchasedOn, receipt.Lines.Select(l => new AcceptedQuantity(l, l.Quantity)),
-            new Dictionary<Product, TaxRate> { [product] = TaxRate.Of(10m) }, today)!;
-        db.AddRange(order, receipt, record);
-        await db.SaveChangesAsync();
+        var record = await AddPurchaseAsync(supplier, warehouse, product, closingDate.AddDays(-10), quantity);
         var taxable = 80m * quantity;
         var invoice = SupplierInvoice.Register(supplier, NextNumber("SI"), closingDate,
             [new SupplierInvoiceTaxLine(TaxRate.Of(10m), Money.Of(taxable), Money.Of(taxable / 10m))], [record], today);
         db.Add(invoice);
         await db.SaveChangesAsync();
         return invoice;
+    }
+
+    /// <summary>仕入先の発注を、その日に入荷・全数合格で検収して仕入にする(単価 80円、税10%)。在庫は動かさない。</summary>
+    public async Task<PurchaseRecord> AddPurchaseAsync(Supplier supplier, Warehouse warehouse, Product product, DateOnly purchasedOn, decimal quantity)
+    {
+        var today = purchasedOn.AddDays(11);
+        var order = new PurchaseOrder(supplier, warehouse, purchasedOn.AddDays(-10), [new PurchaseOrderLine(product, quantity, 80m)], today);
+        var receipt = order.Receive(purchasedOn, [new PurchaseLineQuantity(order.Lines[0], quantity)], today);
+        var record = receipt.Inspect(purchasedOn, receipt.Lines.Select(l => new AcceptedQuantity(l, l.Quantity)),
+            new Dictionary<Product, TaxRate> { [product] = TaxRate.Of(10m) }, today)!;
+        db.AddRange(order, receipt, record);
+        await db.SaveChangesAsync();
+        return record;
     }
 
     /// <summary>

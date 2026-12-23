@@ -17,36 +17,40 @@ public class SupplierPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
     private bool _servicesAdded;
 
     [Fact]
-    public void 管理者が支払条件を選んで仕入先を登録すると_一覧に出る()
+    public async Task 管理者が支払条件を選んで仕入先を登録すると_一覧に出る()
     {
+        await SeedAsync();
         var page = Open<Suppliers>(Roles.Admin);
+        page.WaitForAssertion(() => Assert.Single(page.FindAll("tbody tr")), Wait); // 一覧を読み終えてから送る(重なると同じ接続で落ちる)
 
         Type(page, "#supplier-code", "S010");
         Type(page, "#supplier-name", "資材商社");
         Type(page, "#closing-day", "20");
         Type(page, "#payment-months", "2");
         Type(page, "#payment-day", "10");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("仕入先 S010 を登録しました。", page.Find("[role=status]").TextContent), Wait);
-        Assert.Equal(["S010 資材商社 20日 翌々月10日 有効"], Rows(page, 5));
+        Assert.Equal("S010 資材商社 20日 翌々月10日 有効", Rows(page, 5)[1]); // コードの順。1行目は用意した S001
         Assert.Empty(page.FindAll("[role=alert]"));
     }
 
     [Fact]
     public async Task 当月払いで支払日が締め日以前なら_理由が出て登録しない()
     {
+        await SeedAsync();
         var page = Open<Suppliers>(Roles.Admin);
+        page.WaitForAssertion(() => Assert.Single(page.FindAll("tbody tr")), Wait); // 一覧を読み終えてから送る(重なると同じ接続で落ちる)
 
         Type(page, "#supplier-code", "S010");
         Type(page, "#supplier-name", "資材商社");
         Type(page, "#closing-day", "20");
         Type(page, "#payment-months", "0");
         Type(page, "#payment-day", "20");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("当月の支払日は、締め日より後の日にする", page.Find("[role=alert]").TextContent), Wait);
-        Assert.Empty(await Masters(Roles.Admin).ListSuppliersAsync());
+        Assert.Equal("S001", Assert.Single(await Masters(Roles.Admin).ListSuppliersAsync()).Code); // 用意した仕入先だけ
     }
 
     [Fact]
@@ -61,7 +65,7 @@ public class SupplierPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         Type(page, "#price-product", "P001");
         Type(page, "#unit-cost", "65");
         Type(page, "#valid-from", "2030-10-01");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("仕入単価を登録しました", page.Find("[role=status]").TextContent), Wait);
         Assert.Contains("2030-04-01 からの単価の末日を 2030-09-30 にしました", page.Find("[role=status]").TextContent);
@@ -80,7 +84,7 @@ public class SupplierPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         Type(page, "#price-product", "P001");
         Type(page, "#unit-cost", "65");
         Type(page, "#valid-from", "2030-09-30");
-        page.Find("form").Submit();
+        SubmitForm(page);
 
         page.WaitForAssertion(() => Assert.Contains("2030-04-01〜2030-09-30 の単価と期間が重なる", page.Find("[role=alert]").TextContent), Wait);
         Assert.Single(page.FindAll("tbody tr"));
@@ -95,9 +99,9 @@ public class SupplierPageTests(DatabaseFixture fixture) : DatabaseTest(fixture),
         // 画面は単価 → 仕入先 → 商品の順に読む。最後の商品まで読み終えてから DB を使う(得意先別単価の 2026-11-25 の CI と同じ)
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("#price-product option[value=P001]")), Wait);
 
-        await page.InvokeAsync(() => page.Find("button.invalidate").Click());
+        Press(page, "button.invalidate");
         Assert.True((await Masters(Roles.Admin).ListSupplierPricesAsync()).Single().IsActive); // 1回目は確かめるだけ
-        await page.InvokeAsync(() => page.Find("button.confirm-invalidate").Click());
+        Press(page, "button.confirm-invalidate");
 
         page.WaitForAssertion(() => Assert.Equal("無効", page.FindAll("tbody tr td")[5].TextContent), Wait);
         Assert.Empty(page.FindAll("button.invalidate, button.confirm-invalidate"));
