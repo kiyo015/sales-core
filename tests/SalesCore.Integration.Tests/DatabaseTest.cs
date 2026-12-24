@@ -60,5 +60,6 @@ public abstract class DatabaseTest(DatabaseFixture fixture) : IAsyncLifetime
             await _transaction.DisposeAsync(); // コミットしていないので、ここで取り消される
         }
         await Db.DisposeAsync();
+        ClosingWriters.EnsureNoneUnlisted();
     }
 }

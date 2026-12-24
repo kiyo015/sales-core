@@ -7,14 +7,14 @@
 
 ## このプロジェクト
 
-受注 → 出荷 → 請求書発行を扱う基幹システム。段階1（2026-09-18〜10-21）で、この流れを API で1本通した。段階2（2026-10-22〜11-11）で、画面（Blazor の Interactive Server）とログイン・役割ごとの権限、受注の承認待ち（税抜100万円以上は管理者の承認。業務ルール集の「承認」）を作った。画面は、ログイン・受注（一覧・登録・詳細・承認・取消）・出荷（指示・確定・取消）・締め請求・マスタ（得意先・商品・倉庫）。段階3（2026-11-12〜12-02）で販売を完結させた。見積（一覧・登録・詳細。明細を直す・提出・失注・受注にする）、得意先別単価（登録・無効化）、入金と消込（古い請求書から自動で充てる。取消は赤黒）、繰越の請求（前回請求額 − 入金額 ＋ 今回分、締めた時の前受の充当）と回収条件・支払期限、月次締めと売掛金の残高（締めた月の日付の出荷の確定・入金・請求の締めを止める。締めた月の一覧・月の請求先ごとの残高・請求先の推移）。見積から月次締めまでを本物のブラウザで1本通すテスト（`SalesToClosingE2ETests`）と、段階3の操作の権限を API の全経路と画面で役割ごとに確かめるテストがある。段階3の完了条件とテスト・対照実験の対応は、段階3の設計の「段階3の完了の確かめ方」。段階4（購買と在庫、2026-12-04〜）では、役割「購買」を足して4つにした（業務ルール集の「役割」）。設計は `docs/specs/2026-12-04-stage4-purchasing-and-inventory-design.md`。帳票PDF・外部連携は、まだ範囲外。利用者の管理の画面もまだ無い（初期の利用者は user-secrets から作る。下の「DBの準備」の4）。
+販売（見積 → 受注 → 出荷 → 請求 → 入金）と購買（発注 → 入荷・検収 → 照合 → 支払）、在庫を扱う基幹システム。段階1（2026-09-18〜10-21）で、受注 → 出荷 → 請求書発行を API で1本通した。段階2（2026-10-22〜11-11）で、画面（Blazor の Interactive Server）とログイン・役割ごとの権限、受注の承認待ち（税抜100万円以上は管理者の承認。業務ルール集の「承認」）を作った。画面は、ログイン・受注（一覧・登録・詳細・承認・取消）・出荷（指示・確定・取消）・締め請求・マスタ（得意先・商品・倉庫）。段階3（2026-11-12〜12-02）で販売を完結させた。見積（一覧・登録・詳細。明細を直す・提出・失注・受注にする）、得意先別単価（登録・無効化）、入金と消込（古い請求書から自動で充てる。取消は赤黒）、繰越の請求（前回請求額 − 入金額 ＋ 今回分、締めた時の前受の充当）と回収条件・支払期限、月次締めと売掛金の残高（締めた月の日付の出荷の確定・入金・請求の締めを止める。締めた月の一覧・月の請求先ごとの残高・請求先の推移）。見積から月次締めまでを本物のブラウザで1本通すテスト（`SalesToClosingE2ETests`）と、段階3の操作の権限を API の全経路と画面で役割ごとに確かめるテストがある。段階3の完了条件とテスト・対照実験の対応は、段階3の設計の「段階3の完了の確かめ方」。段階4（2026-12-04〜12-24）で購買と在庫を作った。役割「購買」を足して4つ、仕入先と仕入単価（管理者。画面だけ）、在庫（入出庫の履歴が正。**出荷を指示した時に引き当て、使える数が足りなければ指示できない**。確定で減り、検収で増える）と棚卸（実施中の倉庫と、確定した棚卸日までの日付では、出荷の確定・検収・仕入の取消ができない）、発注（分割入荷・検収の合格の数だけ仕入）、仕入先の請求書の照合（1円でも違えば不一致で、支払えない）、支払（古い請求書から自動で充てる。取消は赤黒）、買掛金の残高（売掛金と同じ月次締めで一緒に確定する）。在庫不足から発注・検収・出荷・照合・支払・3か月の月次締めまでを本物のブラウザで通すテスト（`SalesToClosingE2ETests`）と、段階4の18の操作を4つの役割で確かめるテスト（`Stage4PermissionE2ETests`）がある。段階4の完了条件とテスト・対照実験の対応は、段階4の設計（`docs/specs/2026-12-04-stage4-purchasing-and-inventory-design.md`）の「段階4の完了の確かめ方」。帳票PDF・外部連携（段階5）は、まだ範囲外。倉庫間の移動・在庫の金額（原価）・入荷した時の自動の引当は作らないと決めた。利用者の管理の画面もまだ無い（初期の利用者は user-secrets から作る。下の「DBの準備」の4）。
 
 **初めてこのリポジトリで作業する人は、`docs/onboarding.md` の手順で、自分の機械で安全柵が実際に止めることを先に確かめる。**
 
 ## コマンド
 
 - ビルド: `dotnet build`
-- 全テスト: `dotnet test`（編集直後は30秒〜1分半かかる）
+- 全テスト: `dotnet test`（約10分。端から端までが約4分、結合が5〜6分。2026-12-23 実測）。急ぐ時は、変えた所のテストだけを `--filter` で流し、全部は最後に流す。**結合テストを2つ同時に流さない**（同じテスト用 DB を使う）
 - 単一プロジェクトのテスト: `dotnet test tests/SalesCore.Domain.Tests --no-restore`（約12秒）
 - API起動: `dotnet run --project src/SalesCore.Api`
   - 呼び方: `POST /account/login`（`{"userName":…,"password":…}`）でトークンを受け取り、以降の要求に `Authorization: Bearer <accessToken>` を付ける。有効期限は1時間
@@ -41,7 +41,7 @@
 3. `dotnet ef database update ...`（上のコマンド、`--context` を2つとも）で開発用DBにマイグレーションを適用する。テスト用DBには結合テストが実行時に自動で適用する
 4. 画面にログインする初期の利用者を、user-secrets に置く（パスワードは各自が決め、12文字以上。リポジトリには書かない）。画面を開発モードで起動すると、まだいなければ作る（既にいれば何もしない）
    - `InitialUsers:0:UserName`・`InitialUsers:0:DisplayName`・`InitialUsers:0:Password`（2人目以降は `1`・`2`…）
-   - 役割は `InitialUsers:0:Roles:0`・`InitialUsers:0:Roles:1`…に `営業`・`経理`・`管理者` のどれかを書く（複数付けられる）。役割そのものは起動の時に自動で用意される
+   - 役割は `InitialUsers:0:Roles:0`・`InitialUsers:0:Roles:1`…に `営業`・`経理`・`購買`・`管理者` のどれかを書く（複数付けられる）。役割そのものは起動の時に自動で用意される
    - 作るのは「まだいない時」だけ。既にいる利用者の役割やパスワードは変わらない（変えるのは利用者の管理画面を作ってから）
    - 設定先は `dotnet user-secrets set <キー> <値> --project src/SalesCore.Web`（API と同じ ID なので、同じ所に入る）
    - 税率の期間の重なりを止める排他制約に、PostgreSQL の `btree_gist` 拡張を使う。マイグレーションが作るので手作業は要らない（PostgreSQL 13 以降、DBの所有者なら作れる。2026-10-07 に `salescore_dev` で確認）
@@ -72,6 +72,8 @@ CIでは環境変数 `ConnectionStrings__SalesCoreTest` で渡す。
 - **CI と同じ結果にするために**: 数を数える・探すときは、そのテストが作った行に絞る（手元のテスト用DBには別の行が残りうるが、CI のDBはまっさら）。日付は固定の値を使い、今日の日付に頼らない
 - `MigrationTests` は、まっさらなスキーマに全マイグレーションを最初から当てる。手元のテスト用DBは適用済みなので、ほかのテストは「最初から当てると失敗するマイグレーション」に気付かない（2026-10-08、手で書いた SQL を壊す対照実験で、気付いたのはこのテストだけだった）
 - 同時更新は `CreateAnotherSession()`（同じトランザクションを使う2つ目の DbContext）で、2人目の利用者を再現する。2人目の `TestScenario` には番号の接頭辞を付ける（`new TestScenario(other, "B")`）
+- **月次締めがロックする表（売上・入金・請求書・仕入・支払・仕入先の請求書）に書く操作を足したら、`ClosingWriters` の一覧に足し、`MonthlyClosingConcurrencyTests` で月次締めと本当に重ねる**（強制（テスト）。足し忘れると、その操作を通した結合テストが、終わりに操作と表の名前を出して落ちる。結合テストが1つも無い操作は見つからない。2026-12-24）
+- **`docs/onboarding.md` の「7.」の手順は `OnboardingWalkthroughTests` が書いてある順に通す。** 落ちたら、手順の方も直す（2026-12-24。段階3の手順が、在庫の引当を入れた日から止まっていた）
 - 日時を確かめるときは `Db.Clock` に固定の時刻（`TimeProvider` を継承したクラス）を入れる
 - **API のテストは HTTP 経由で呼ぶ**（`SalesOrderApiTests`。`WebApplicationFactory<Program>`）。環境を `Testing` にして user-secrets（開発用DB）を読ませず、API の DbContext を `CreateAnotherSession()` に差し替える。API が書いたデータもテストの終わりに取り消される
 - `dotnet user-secrets list` は実行しない（パスワードが会話の記録に残る）
@@ -106,7 +108,7 @@ CIでは環境変数 `ConnectionStrings__SalesCoreTest` で渡す。
 
 **依存の向きは Api・Web → Application → Infrastructure → Domain。** 段階2の設計は `docs/specs/2026-10-22-stage2-screens-and-permissions-design.md`、段階3の設計は `docs/specs/2026-11-13-stage3-sales-completion-design.md`、段階4の設計は `docs/specs/2026-12-04-stage4-purchasing-and-inventory-design.md`。 Application は DbContext を直接使う（リポジトリのインターフェースは挟まない。実装が1つしか無いため）。Domain は何にも依存しない（2026-10-15 に、使われていなかった Infrastructure → Application の参照を外してこの向きにした）
 
-**API（段階1）**: 受注 `POST /sales-orders`・`GET /sales-orders/{id}`・`POST /sales-orders/{id}/approve`・`/cancel`、出荷 `POST /sales-orders/{id}/shipments`（指示）・`GET /shipments/{id}`・`POST /shipments/{id}/confirm`（確定＝売上計上）・`/cancel`、請求 `POST /invoices`（締め）・`GET /invoices/{id}`。手で試す例は `src/SalesCore.Api/SalesCore.Api.http`。API のテストは `ApiTest` を継承する
+**API**（全経路の一覧は `src/SalesCore.Api/Program.cs`。経路と役割の対応は `ApiPermissionMatrixTests` の `RoutesByRow`）。段階1: 受注 `POST /sales-orders`・`GET /sales-orders/{id}`・`POST /sales-orders/{id}/approve`・`/cancel`、出荷 `POST /sales-orders/{id}/shipments`（指示）・`GET /shipments/{id}`・`POST /shipments/{id}/confirm`（確定＝売上計上）・`/cancel`、請求 `POST /invoices`（締め）・`GET /invoices/{id}`。段階3: `/quotations`・`/receipts`・`/monthly-closings`・`/receivable-balances/{請求先コード}`。段階4: `/purchase-orders`（`/{id}/receipts` で入荷）・`/goods-receipts/{id}/inspect`（検収）・`/purchase-records/{id}/cancel`（仕入の取消）・`/supplier-invoices`（`/rematch`・`/cancel`）・`/payments`・`/payable-balances/{仕入先コード}`。**マスタ・仕入先・仕入単価・在庫・棚卸は画面だけ**で、API は無い。手で試す例は `src/SalesCore.Api/SalesCore.Api.http`。API のテストは `ApiTest` を継承する
 
 テストプロジェクトの名前は `<対象プロジェクト名>.Tests` にする。**この命名で`dev-guard`が編集後に走らせるテストを決めている**ので、崩さないこと。
 
@@ -139,6 +141,8 @@ CIでは環境変数 `ConnectionStrings__SalesCoreTest` で渡す。
 | DBを壊すコマンド（`dotnet ef database drop`・`dotnet ef migrations remove`・SQLの`DROP`/`TRUNCATE`） | 強制 | `dev-guard`（1.2.0 以降）のフックが実行前にブロックする。2026-09-28にこのリポジトリで対照実験付きで確認 |
 | force push・`git reset --hard`・再帰かつ強制の削除 | 強制（漏れあり） | **git の3つ**は2段で止める。<br>1段目は `.claude/settings.json` の deny。Bash 用の `Bash(...)` と PowerShell 用の `PowerShell(...)` の両方に書く（Bash 用のルールは PowerShell ツールに効かない。Day11 に実測）。deny は先頭一致なので、`git push --force` と `git push --force origin main` は止まるが、`git push origin main --force` のように並べ替えると抜ける（PowerShell 用は 2026-10-20 に同じ形のルールで対照実験、Bash 用は Day11）。<br>2段目は `dev-guard` のフックで、並べ替えた形も止める。<br>**再帰かつ強制の削除**は `dev-guard` のフックだけで止めている（deny のルールは無い） |
 | テストが落ちたまま次に進む | 強制 | `dev-guard` が編集のたびに対応するテストを実行する |
+| 使える数（実在庫 − 引当済み）を超えて出荷を指示する、在庫の表を入出庫の履歴と合わない形で変える | 強制（テスト・DB） | Domain（`Stock`）と在庫の版数（同時の指示は後の方が 409）、DB の検査制約 `ck_stocks_allocated`・`ck_stocks_on_hand`。`ShipmentStockTests`・`InventoryTests` が、履歴から計算し直した値と在庫の表を比べる。対照実験は段階4の設計の「段階4の完了の確かめ方」の Day66・Day67 の行（2026-12-08・12-09） |
+| 照合していない仕入先の請求書に支払う、未払より多く払う | 強制（テスト・DB） | Domain（`Payment.Register`）と DB の検査制約 `ck_supplier_invoices_paid`。`PaymentTests`・`PaymentApiTests`。対照実験は同じ表の Day73 の行（2026-12-17） |
 | 役割の表に無いことをする（権限の検査を通さずに業務の操作をする） | 強制（テスト） | ユースケースの入口の `Permissions.Require`（`src/SalesCore.Application/Permissions.cs`）。画面と API の両方がユースケースを通るので、両方の経路に効く。`PermissionTests` が業務ルール集の役割の表をそのまま読み、役割×ユースケースの全組み合わせを確かめる。表の行とユースケースの対応の漏れ、公開メソッドの足し忘れも止める。2026-10-27 に対照実験8通り（検査を外す・役割を取り違える・別の操作を検査する・表だけを変える など）をすべて検出。**ユースケースを足したら、最初の行で `Permissions.Require` を呼び、`PermissionTests` の対応に足す**。画面は `PermissionE2ETests`（端から端まで）が、役割ごと（段階4で購買を足して4つ）にメニュー・ボタン・URL の直接入力を確かめる。2026-11-09 の対照実験: 入口の検査だけを外すと画面のテストは通り（画面の2段が先に止める）結合テストが8件落ちる。画面で隠し忘れても入口が 403 で止め、隠し忘れと入口の両方を外すと経理が得意先を登録できた。API は `ApiPermissionMatrixTests` が全経路を表の見出しの役割それぞれ・役割の無い利用者のトークンと未ログインで呼ぶ（**経路を足したら、`RoutesByRow` に表の行との対応を足す**。書き忘れると落ちる）。段階3の画面は `Stage3PermissionE2ETests` が、10の操作×役割ごと（購買を含む4つ）に、口が出るかと、押したら DB が変わるかを見る。2026-12-01 の対照実験: API 11通りをすべて検出。画面は、隠し方だけを外すと「出るが変わらない」、両方を外すと「出て変わる」で落ち、入口の検査だけを外した8通りは画面のテストでは落ちず（画面が先に止める）結合テストが8通りとも落ちた。段階4の画面は `Stage4PermissionE2ETests`（18の操作×4役割。2026-12-22）。**役割の一覧は表の見出しから読み、コードの `Roles.All` と比べる**（2026-12-04。役割を足す時は、表の列と `Roles.All` を同じ順で足す）。段階2の完了条件とテスト・対照実験の対応は、段階2の設計の「段階2の完了の確かめ方」に、段階3は段階3の設計の「段階3の完了の確かめ方」に、段階4は段階4の設計の「段階4の完了の確かめ方」にまとめてある |
 | 権限の検査の無い、利用者と役割を作る処理を、起動の時以外に呼ぶ | 強制（テスト。漏れあり） | `AccountUseCases.CreateUserAsync` は private。`EnsureUserAsync`・`EnsureRolesAsync` は、`UserCreationTests`（アーキテクチャテスト）がコンパイル済みのコードの呼び出しを調べ、Web の `Program` 以外から呼ぶと落ちる（API と Application の中からは0）。2026-12-01 に対照実験7通り（公開に戻す・画面の部品から呼ぶ・非同期のラムダから呼ぶ・API から呼ぶ・Application の中から呼ぶ・調べ方を壊す2通り）をすべて検出。**`Program` の中なら、起動の時以外（エンドポイントのラムダなど）から呼んでも落ちない。リフレクションも見ない** |
 | 今日（日本時間）より先の出荷日で出荷を確定する | 強制（テスト） | `SalesOrderUseCases.ConfirmShipmentAsync`。`SalesOrderApiTests`（400）・`ShipmentPageTests`（画面の理由。日本時間 0:30 で UTC と日付がずれる時刻）。2026-12-01 に対照実験4通り（検査を外す・今日も拒む・UTC の日付で比べる・保存の後に検査する）をすべて検出 |
