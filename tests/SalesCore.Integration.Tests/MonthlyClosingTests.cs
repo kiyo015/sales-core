@@ -164,13 +164,13 @@ public sealed class MonthlyClosingTests : ApiTest
         await new TestScenario(Session()).SeedMastersAsync();
         await new ReceiptUseCases(new TestSessions(() => Session()), User!, new FixedClock(Now)).RegisterAsync(new RegisterReceipt("C001", new DateOnly(2026, 10, 5), 100m));
         var blocked = new List<string>();
+        var shared = new List<string>();
         var months = new MonthlyClosingUseCases(new TestSessions(() => Session(new BeforeSave(async () =>
         {
             await using var other = new NpgsqlConnection(Fixture.ConnectionString);
             await other.OpenAsync();
             // 売上・入金・請求書・仕入・支払・仕入先の請求書の INSERT が取るロックと、ほかの月次締めが取るロック(買掛金は 2026-12-18)
-            foreach (var (table, mode) in new[] { ("sales_records", "ROW EXCLUSIVE"), ("receipts", "ROW EXCLUSIVE"), ("invoices", "ROW EXCLUSIVE"),
-                ("purchase_records", "ROW EXCLUSIVE"), ("payments", "ROW EXCLUSIVE"), ("supplier_invoices", "ROW EXCLUSIVE"), ("monthly_closings", "EXCLUSIVE") })
+            foreach (var (table, mode) in ClosingWriters.Tables.Select(t => (t, "ROW EXCLUSIVE")).Append(("monthly_closings", "EXCLUSIVE")))
             {
                 await using var attempt = await other.BeginTransactionAsync();
                 try
@@ -182,11 +182,17 @@ public sealed class MonthlyClosingTests : ApiTest
                     blocked.Add(table);
                 }
             }
+            // 月次締めが書けなくしている表の全部(ロックする表を足したら ClosingWriters.Tables にも足す)
+            await using var locks = new NpgsqlCommand("SELECT relation::regclass::text FROM pg_locks WHERE pid = @pid AND locktype = 'relation' AND mode = 'ShareLock'", other);
+            locks.Parameters.AddWithValue("pid", ((NpgsqlConnection)own.Database.GetDbConnection()).ProcessID);
+            await using var reader = await locks.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) shared.Add(reader.GetString(0));
         }))), new FixedClock(Now), User!);
 
         await months.CloseAsync(2026, 10);
 
-        Assert.Equal(["sales_records", "receipts", "invoices", "purchase_records", "payments", "supplier_invoices", "monthly_closings"], blocked);
+        Assert.Equal([.. ClosingWriters.Tables, "monthly_closings"], blocked);
+        Assert.Equal(ClosingWriters.Tables.Order(), shared.Order());
     }
 
     // 売掛金と買掛金の残高を1つの SQL で読むと、請求先の数×仕入先の数の行になる(100社ずつで1万行。締めのロックが長引く。2026-12-23 に測って分かった)
@@ -203,7 +209,7 @@ public sealed class MonthlyClosingTests : ApiTest
         await months.GetAsync(2026, 10);
 
         // 一覧は合計だけを出すので、1つの SQL でも行は増えない
-        var rows = log.Commands.Where(sql => sql.StartsWith("SELECT") && !sql.Contains("sum(")).ToList();
+        var rows = log.Commands.Where(sql => sql.StartsWith("SELECT") && !sql.Contains("sum(", StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.Contains(rows, sql => sql.Contains("payable_balances")); // 記録できていない、ではないこと
         Assert.DoesNotContain(rows, sql => sql.Contains("receivable_balances") && sql.Contains("payable_balances"));
     }

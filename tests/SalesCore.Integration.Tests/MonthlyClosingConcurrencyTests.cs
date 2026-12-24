@@ -14,7 +14,7 @@ namespace SalesCore.Integration.Tests;
 /// ほかの結合テストは1つの接続とトランザクションを分け合うので、待ち合い・デッドロック・締めが確定した後のトリガーは起こせない。
 /// ここではデータを確定する。共有の表に残さないように、使い捨てのスキーマ(<see cref="ConcurrencySchema"/>)を使う。
 /// 月次締めがロックする順は、書く側が表に書く順に合わせてある(2026-12-23 本人の決定)。書く順は EF が決めるので、
-/// 操作を足したり書く表を変えたりした時に逆順になれば、ここで落ちる(操作を足したら <see cref="Writers"/> にも足す)。
+/// 操作を足したり書く表を変えたりした時に逆順になれば、ここで落ちる(操作の一覧は <see cref="ClosingWriters"/>。足し忘れると、その操作のほかの結合テストが落ちる)。
 /// 今日は日本時間の 2030-07-01 0:30。6月を締める。
 /// </summary>
 [Collection(DatabaseCollection.Name)]
@@ -27,8 +27,21 @@ public sealed class MonthlyClosingConcurrencyTests(ConcurrencySchema schema) : I
     private readonly FixedClock _clock = new(new DateTimeOffset(2030, 7, 1, 0, 30, 0, TimeSpan.FromHours(9)));
     private readonly TestUser _admin = TestUser.With(Roles.Admin);
 
-    /// <summary>月次締めがロックする表に書く操作の全部。</summary>
-    public static TheoryData<string> Writers => new("入金の登録", "入金の取消", "請求の締め", "出荷の確定", "検収", "仕入の取消", "仕入先の請求書の登録", "支払の登録", "支払の取消");
+    /// <summary>月次締めがロックする表に書く操作のうち、デッドロックにならないもの(照合し直しのほか全部)。</summary>
+    public static TheoryData<string> Writers => new(ClosingWriters.Operations.Keys.Where(o => o != ClosingWriters.Rematch));
+
+    // 一覧に無い操作が月次締めのロックする表に書けば、名前と表を出して落ちる(足し忘れの見つけ方が壊れていないこと)
+    [Fact]
+    public async Task 一覧に無い操作が月次締めのロックする表に書くと_テストが落ちる()
+    {
+        await using (var db = Context("seed")) await new TestScenario(db).SeedMastersAsync();
+        var unlisted = Receipts(new TestSessions(() => Context(Writer), listed: []));
+
+        await unlisted.RegisterAsync(new RegisterReceipt("C001", June30, 100m));
+
+        var error = Assert.ThrowsAny<Xunit.Sdk.XunitException>(ClosingWriters.EnsureNoneUnlisted);
+        Assert.Contains("ReceiptUseCases.RegisterAsync は、月次締めがロックする表(receipts)に書く", error.Message);
+    }
 
     // 書く側が先に始めて、最初の表に書いたところで月次締めが始まる。月次締めは待ち、書く側は最後まで通る(どちらもデッドロックで止まらない)
     [Theory]
@@ -54,7 +67,7 @@ public sealed class MonthlyClosingConcurrencyTests(ConcurrencySchema schema) : I
     }
 
     // 月次締めが読み終えて保存する直前に、別の人が6月の日付で書く。書く側は月次締めの終わりを待ち、締めた月の日付になったので 409 で止まる。
-    // 締めの前に確かめた時は開いていた月なので、止めるのは DB のトリガー(請求の締めと仕入先の請求書の登録は、残っていると6月を締められないので、この場面が無い)
+    // 締めの前に確かめた時は開いていた月なので、止めるのは DB のトリガー(請求の締めと、仕入先の請求書の登録・取消は、残っていると6月を締められないので、この場面が無い)
     [Theory]
     [InlineData("入金の登録")]
     [InlineData("検収")]
@@ -99,27 +112,29 @@ public sealed class MonthlyClosingConcurrencyTests(ConcurrencySchema schema) : I
 
     // 照合し直しだけは、仕入 → 仕入先の請求書の順に書く(登録は逆)ので、月次締めのロックの順と逆になる(2026-12-23 本人の決定で受け入れた)。
     // 本当にデッドロックになり、PostgreSQL が片方を止める。止まった方は 409 で「やり直す」と出て、やり直せば通る。
-    // 止まるのは、待ち始めて1秒(deadlock_timeout)で調べた時に互いに待っていた方。先に待つ月次締めが普通は止まり、
-    // 照合し直しが1秒より後に待ち始めると、照合し直しが止まる。機械が重いと前者が後者になるので、前者はどちらが止まってもよい形で確かめる
+    // 止まるのは、待ち始めて deadlock_timeout(既定は1秒)で調べた時に互いに待っていた方。先に待つ月次締めが普通は止まり、
+    // 照合し直しがその時間より後に待ち始めると、照合し直しが止まる。機械が重いと前者が後者になるので、前者はどちらが止まってもよい形で確かめる
     [Theory]
-    [InlineData(0)]
-    [InlineData(2)]
-    public async Task 照合し直しの途中で月次締めが始まるとデッドロックになり_止まった方は409で_やり直せば通る(int secondsBeforeNextWrite)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 照合し直しの途中で月次締めが始まるとデッドロックになり_止まった方は409で_やり直せば通る(bool afterDeadlockCheck)
     {
-        var write = await PrepareAsync("照合し直し");
+        var write = await PrepareAsync(ClosingWriters.Rematch);
+        // 待つ長さは DB の設定から決める(設定が既定の1秒でない DB でも、照合し直しが止まる場面を作る)
+        var beforeNextWrite = afterDeadlockCheck ? await DeadlockTimeoutAsync() + TimeSpan.FromSeconds(1) : TimeSpan.Zero;
         Task<Exception?>? closing = null;
         var interrupted = new AfterFirstWrite(async () =>
         {
             closing = Record.ExceptionAsync(() => CloseAsync());
             await WaitForLockAsync(Closer, closing);
-            await Task.Delay(TimeSpan.FromSeconds(secondsBeforeNextWrite));
+            await Task.Delay(beforeNextWrite);
         });
 
         var writeError = await Record.ExceptionAsync(() => write(Sessions(Writer, interrupted)));
         var closingError = await closing!.WaitAsync(Limit);
 
         var rematchStopped = writeError is not null;
-        if (secondsBeforeNextWrite > 0) Assert.True(rematchStopped, "照合し直しが止まる場面を作れていない");
+        if (afterDeadlockCheck) Assert.True(rematchStopped, "照合し直しが止まる場面を作れていない");
         var stopped = rematchStopped ? writeError : closingError;
         Assert.Equal(PostgresErrorCodes.DeadlockDetected, (stopped?.GetBaseException() as PostgresException)?.SqlState);
         Assert.Equal(new OperationError(409, "ほかの操作と重なった。やり直す。"), OperationError.From(stopped!));
@@ -185,7 +200,10 @@ public sealed class MonthlyClosingConcurrencyTests(ConcurrencySchema schema) : I
             case "仕入先の請求書の登録":
                 await scenario.AddPurchaseAsync(supplier, m.Warehouse, m.StandardProduct, new DateOnly(2030, 6, 20), 10m);
                 return s => SupplierInvoices(s).RegisterAsync(JuneInvoice);
-            case "照合し直し":
+            case "仕入先の請求書の取消":
+                var mistaken = await SupplierInvoices(Sessions("seed")).RegisterAsync(JuneInvoice); // 仕入が無いので不一致。取り消せるのは不一致だけ
+                return s => SupplierInvoices(s).CancelAsync(mistaken.Id);
+            case ClosingWriters.Rematch:
                 var unmatched = await SupplierInvoices(Sessions("seed")).RegisterAsync(JuneInvoice); // 仕入がまだ無いので不一致
                 await scenario.AddPurchaseAsync(supplier, m.Warehouse, m.StandardProduct, new DateOnly(2030, 6, 20), 10m);
                 return s => SupplierInvoices(s).RematchAsync(unmatched.Id);
@@ -232,6 +250,14 @@ public sealed class MonthlyClosingConcurrencyTests(ConcurrencySchema schema) : I
 
     private TestSessions Sessions(string name, params IInterceptor[] interceptors) => new(() => Context(name, interceptors));
 
+    private async Task<TimeSpan> DeadlockTimeoutAsync()
+    {
+        await using var connection = new NpgsqlConnection(schema.ConnectionString("watcher"));
+        await connection.OpenAsync();
+        await using var setting = new NpgsqlCommand("SELECT setting::int FROM pg_settings WHERE name = 'deadlock_timeout'", connection); // ミリ秒
+        return TimeSpan.FromMilliseconds((int)(await setting.ExecuteScalarAsync())!);
+    }
+
     /// <summary>その名前の接続がロックを待つまで待つ。待たずに終わったら false。</summary>
     private async Task<bool> WaitForLockAsync(string name, Task task)
     {
@@ -249,7 +275,11 @@ public sealed class MonthlyClosingConcurrencyTests(ConcurrencySchema schema) : I
 
     public Task InitializeAsync() => schema.ClearAsync();
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public Task DisposeAsync()
+    {
+        ClosingWriters.EnsureNoneUnlisted();
+        return Task.CompletedTask;
+    }
 
     /// <summary>最初の問い合わせを DB が返し始めた直後に、1回だけ割り込む。</summary>
     private sealed class AfterFirstRead(Func<Task> action) : DbCommandInterceptor
@@ -271,7 +301,7 @@ public sealed class MonthlyClosingConcurrencyTests(ConcurrencySchema schema) : I
     /// <summary>月次締めがロックする表のどれかに最初に書いた直後(トランザクションの途中)に、1回だけ割り込む。</summary>
     private sealed class AfterFirstWrite(Func<Task> action) : DbCommandInterceptor
     {
-        private static readonly Regex Write = new(@"(INSERT INTO|UPDATE) (sales_records|receipts|invoices|purchase_records|payments|supplier_invoices)\b");
+        private static readonly Regex Write = new($@"(INSERT INTO|UPDATE) ({string.Join('|', ClosingWriters.Tables)})\b");
         private bool _done;
 
         public override async ValueTask<DbDataReader> ReaderExecutedAsync(
