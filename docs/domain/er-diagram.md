@@ -508,6 +508,8 @@ erDiagram
 
 ## 5. 帳票と外部連携（段階5）
 
+> 下の図は段階1で描いた案。2026-12-25 の本人の決定（`docs/decisions/2026-12-25.md`）で変わる所があり、Day80 の設計で直す。発行した PDF の本体を保存し（`document_issues` のハッシュだけでは足りない）、振込依頼人名（カナ）と請求先の対応を持つ表を足す。
+
 ```mermaid
 erDiagram
     users ||--o{ document_issues : "発行した"

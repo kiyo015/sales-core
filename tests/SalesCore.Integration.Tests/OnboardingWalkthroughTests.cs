@@ -78,7 +78,7 @@ public class OnboardingWalkthroughTests(DatabaseFixture fixture) : DatabaseTest(
         await payments.CancelAsync(payment.Id);
         Assert.Equal(1056m, (await SupplierInvoices().GetAsync(matched.Id)).UnpaidAmount);
 
-        // 9. 購買: 棚卸。数えた数が在庫になり、その倉庫では今日までの日付で出荷できなくなる
+        // 9. 購買: 棚卸。数えた数が在庫になり、その倉庫では今日までの日付で出荷も検収もできなくなる
         var stocktake = await Inventory().StartStocktakeAsync("OB-W");
         await Inventory().CountAsync(stocktake.Id, new("OB-P", 1m));
         await Inventory().ConfirmStocktakeAsync(stocktake.Id);
@@ -86,6 +86,11 @@ public class OnboardingWalkthroughTests(DatabaseFixture fixture) : DatabaseTest(
         await Orders().ApproveAsync(quoted.Id);
         var last = await Orders().InstructShipmentAsync(quoted.Id, new("OB-W", [new(quoted.Lines[0].Id, 1m)]));
         var tooEarly = await Assert.ThrowsAsync<BusinessRuleException>(() => Orders().ConfirmShipmentAsync(last.Id, new(_clock.Today())));
-        Assert.Contains("最後の棚卸日(2030-07-24)より後", tooEarly.Message);
+        Assert.Contains("出荷日 2030-07-24 は、倉庫 OB-W の最後の棚卸日(2030-07-24)より後", tooEarly.Message);
+        var late = await Purchases().CreateAsync(new("OB-S", "OB-W", _clock.Today(), [new("OB-P", 1m, unitCost)]));
+        var lateGoods = await Purchases().ReceiveAsync(late.Id, new(_clock.Today(), [new(late.Lines[0].Id, 1m)])); // 入荷は止まらない
+        var uninspected = await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            Purchases().InspectAsync(lateGoods.Id, new(_clock.Today(), [new(lateGoods.Lines[0].Id, 1m)])));
+        Assert.Contains("検収日 2030-07-24 は、倉庫 OB-W の最後の棚卸日(2030-07-24)より後", uninspected.Message);
     }
 }

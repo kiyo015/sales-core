@@ -9,7 +9,8 @@ namespace SalesCore.Integration.Tests;
 /// <summary>
 /// 月次締めがロックする表と、そこに書く操作の一覧。月次締めと重ねるテスト(<see cref="MonthlyClosingConcurrencyTests"/>)の対象。
 /// 足し忘れは <see cref="TestSessions"/> が見つける: 一覧に無いユースケースがこの表に書くと、その操作を通したテストが終わりに落ちる
-/// (PR #51 の AIレビューの Minor。結合テストが1つも無い操作は見つからない)。
+/// (PR #51 の AIレビューの Minor)。見つからないもの: 結合テストが1つも無い操作、変更の追跡を通らない書き込み(生の SQL・ExecuteUpdate)、
+/// 名前を取れない操作(<see cref="CallingUseCase"/>)。
 /// </summary>
 internal static class ClosingWriters
 {
@@ -36,6 +37,11 @@ internal static class ClosingWriters
     public const string Rematch = "照合し直し";
 
     /// <summary>今 DbContext を作ろうとしているユースケース(クラス.メソッド)。テストが直に作る時は null。</summary>
+    /// <remarks>
+    /// 名前の取り方の限界(PR #52 の AIレビューの Minor)。DbContext を private の共通の処理(ChangeAsync など)の中で作ると、公開の操作でなく
+    /// その処理の名前になる。月次締めの表に書けば一覧に無いので落ち、見逃しにはならない。async でない公開メソッドが直に作ると null になり、
+    /// 検査が黙って外れる(2026-12-25 の時点でユースケースに無い)。
+    /// </remarks>
     public static string? CallingUseCase() => new StackTrace().GetFrames()
         .Select(f => f.GetMethod())
         .Where(m => m?.DeclaringType?.DeclaringType is { } outer && outer.Namespace == typeof(ReceiptUseCases).Namespace && outer.Name.EndsWith("UseCases"))
@@ -43,6 +49,8 @@ internal static class ClosingWriters
         .Select(m => $"{m!.DeclaringType!.DeclaringType!.Name}.{m.DeclaringType.Name.Split('<', '>')[1]}")
         .FirstOrDefault();
 
+    // テストのクラスをまたいで1つ。DB を使うテストは DatabaseCollection の中で1つずつ流れる前提で、並べて流すと、ほかのテストの漏れで落ちたり、
+    // EnsureNoneUnlisted の ToArray と Clear の間の漏れを捨てたりする(PR #52 の AIレビューの Minor)
     private static readonly ConcurrentQueue<string> Unlisted = new();
 
     /// <summary>一覧に無いユースケースが、月次締めのロックする表に書こうとしていれば覚えておく(保存は止めない。API や画面を通ると、止めた理由が 500 や時間切れに隠れるため)。</summary>
