@@ -508,44 +508,52 @@ erDiagram
 
 ## 5. 帳票と外部連携（段階5）
 
-> 下の図は段階1で描いた案。2026-12-25 の本人の決定（`docs/decisions/2026-12-25.md`）で変わる所があり、Day80 の設計で直す。発行した PDF の本体を保存し（`document_issues` のハッシュだけでは足りない）、振込依頼人名（カナ）と請求先の対応を持つ表を足す。
+> 2026-12-28（Day80）に、本人の決定（`docs/decisions/2026-12-25.md`・`2026-12-28.md`）に合わせて段階1の案を描き直した。**まだどの表も作っていない**（作る日は段階5の設計 `docs/specs/2026-12-28-stage5-documents-and-integration-design.md` の「作るもの」）。作る日に、その日の決定と合わせて直す。
 
 ```mermaid
 erDiagram
-    users ||--o{ document_issues : "発行した"
-    journal_export_batches ||--|{ journal_lines : "仕訳"
+    invoices ||--o| issued_documents : "請求書"
+    shipments ||--o| issued_documents : "納品書"
+    purchase_orders ||--o| issued_documents : "発注書"
+    issued_documents ||--|{ document_issues : "発行と再発行"
     bank_statement_imports ||--|{ bank_statement_lines : "明細"
     bank_statement_lines |o--o| receipts : "入金として登録"
+    customers ||--o{ bank_payer_names : "依頼人名を覚えた請求先"
 
-    document_issues {
+    company_profiles {
+        bigint id PK "1行だけ"
+        varchar name "会社名"
+        varchar registration_number "登録番号(Tと13桁)"
+        varchar address
+        varchar phone
+        varchar bank_account "振込先"
+    }
+    issued_documents {
         bigint id PK
         varchar document_type "請求書・納品書・発注書"
-        varchar target_number "対象の伝票番号"
-        integer issue_count "何回目の発行か(再発行の管理)"
-        varchar file_hash "発行した内容のハッシュ"
-        bigint issued_by FK
+        bigint invoice_id FK "3つのうち1つだけ(一意)"
+        bigint shipment_id FK "同上"
+        bigint purchase_order_id FK "同上"
+        bytea content "最初に発行した PDF の本体。監査ログには写さない"
+    }
+    document_issues {
+        bigint id PK
+        bigint issued_document_id FK
+        integer issue_number "何回目か(文書ごとに一意)"
+        varchar issued_by "利用者の Id"
         timestamp issued_at
     }
-    journal_export_batches {
+    journal_exports {
         bigint id PK
-        char year_month "対象月"
+        char year_month UK "対象月。同じ月を2回出さない"
+        bytea content "出力したファイル"
+        varchar exported_by "利用者の Id"
         timestamp exported_at
-        varchar status "出力済・取消"
-    }
-    journal_lines {
-        bigint id PK
-        bigint batch_id FK
-        date entry_date
-        varchar debit_account "借方科目"
-        varchar credit_account "貸方科目"
-        numeric amount
-        varchar source_type "売上・仕入・入金・支払"
-        varchar source_number "元の伝票番号"
     }
     bank_statement_imports {
         bigint id PK
         varchar file_name
-        varchar file_hash UK "同じファイルの二重取込を防ぐ"
+        varchar file_hash UK "同じファイルの二重の取り込みを防ぐ"
         timestamp imported_at
     }
     bank_statement_lines {
@@ -554,10 +562,20 @@ erDiagram
         date transaction_date
         numeric amount
         varchar payer_name_kana "振込依頼人名(カナ)"
-        bigint matched_receipt_id FK "消込で入金にした場合"
-        varchar match_status "未照合・自動照合・手動照合・対象外"
+        varchar match_status "未照合・自動・手動"
+        bigint receipt_id FK "入金にした場合(一意)"
+    }
+    bank_payer_names {
+        bigint id PK
+        varchar payer_name_kana "振込依頼人名(カナ)"
+        bigint billing_customer_id FK
     }
 ```
+
+段階1の案から変えた所:
+- 発行した PDF の本体（`issued_documents`）と、発行の履歴（`document_issues`）を分けた。ハッシュだけでは、再発行で同じ内容を出せないため
+- 仕訳の明細の表（`journal_lines`）は作らず、出力したファイルを残す。仕訳は、締めた月の伝票から同じものを作り直せるため
+- 依頼人名と請求先の対応（`bank_payer_names`）と、自社の情報（`company_profiles`）を足した
 
 ---
 

@@ -5,6 +5,14 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.11" />
     <!-- Npgsql 8.0.11 が引く EF Core は 8.0.11。Api の EF Core Design 8.0.31 とずれて MSB3277 が出るので、ここで 8.0.31 に揃える(2026-10-07) -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="8.0.31" />
+    <!-- 帳票の PDF(段階5)。6.2.4 までが MIT で、6.5.0 から AGPL。[ ] で版を固定する(2026-12-25 本人の決定。PackageLicenseTests が止める) -->
+    <PackageReference Include="PDFsharp-MigraDoc" Version="[6.2.4]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- PDF に埋め込む日本語フォント(BIZ UDゴシック v1.05。SIL Open Font License 1.1。ライセンス文を一緒に配る) -->
+    <EmbeddedResource Include="Documents\Fonts\BIZUDGothic-Regular.ttf" LogicalName="BIZUDGothic-Regular.ttf" />
+    <None Include="Documents\Fonts\BIZUDGothic-OFL.txt" Link="licenses\BIZUDGothic-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
